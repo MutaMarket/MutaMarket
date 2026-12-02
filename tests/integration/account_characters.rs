@@ -48,7 +48,7 @@ fn signed_access_token(character_id: i64, name: &str) -> String {
     jsonwebtoken::encode(
         &header,
         &claims,
-        &jsonwebtoken::EncodingKey::from_secret(JWT_SECRET),
+        &jsonwebtoken::EncodingKey::from_secret(JWT_SECRET).expect("secret makes a key"),
     )
     .expect("token signs")
 }
