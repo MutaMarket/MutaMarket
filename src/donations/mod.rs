@@ -39,6 +39,8 @@ pub struct WalletSyncStats {
     pub donations: usize,
     /// Donations recorded (and premium-credited) by this run.
     pub created: usize,
+    /// Of those, how many the admin Discord channel was told about.
+    pub alerted: usize,
 }
 
 #[derive(Debug)]
@@ -89,6 +91,7 @@ pub async fn sync_wallet_donations(
     esi: &EsiClient,
     sso: &SsoClient,
     character_id: i64,
+    alert_webhook: Option<&str>,
 ) -> Result<WalletSyncStats, DonationSyncError> {
     let costs = PremiumCosts::from_env();
     let token = tokens::valid_access_token(pool, sso, character_id, scopes::READ_WALLET)
@@ -149,8 +152,19 @@ pub async fn sync_wallet_donations(
         if known_ids.contains(&entry.id) {
             continue;
         }
-        if create_donation(pool, entry, costs).await? {
-            stats.created += 1;
+        let Some(alert) = record_donation(pool, entry, costs).await? else {
+            continue;
+        };
+        stats.created += 1;
+        // The donation is recorded either way: a webhook that fails
+        // costs the message, not the premium.
+        if let Some(webhook) = alert_webhook {
+            match post_donation_alert(webhook, &alert).await {
+                Ok(()) => stats.alerted += 1,
+                Err(error) => {
+                    tracing::warn!(journal_id = entry.id, %error, "donation alert not posted");
+                }
+            }
         }
     }
 
@@ -167,6 +181,16 @@ pub async fn create_donation(
     entry: &EsiWalletJournalEntry,
     costs: PremiumCosts,
 ) -> Result<bool, DonationSyncError> {
+    Ok(record_donation(pool, entry, costs).await?.is_some())
+}
+
+/// [`create_donation`], answering a donation it created with what the
+/// admin channel is told about it.
+async fn record_donation(
+    pool: &PgPool,
+    entry: &EsiWalletJournalEntry,
+    costs: PremiumCosts,
+) -> Result<Option<DonationAlert>, DonationSyncError> {
     let donor_id = entry
         .first_party_id
         .ok_or(DonationSyncError::MissingSender(entry.id))?;
@@ -195,7 +219,7 @@ pub async fn create_donation(
             .await?;
     if existing.is_some() {
         tx.commit().await?;
-        return Ok(false);
+        return Ok(None);
     }
 
     let donation_id: i64 = sqlx::query_scalar(
@@ -258,7 +282,114 @@ pub async fn create_donation(
     }
 
     tx.commit().await?;
-    Ok(true)
+    Ok(Some(DonationAlert {
+        donor_id,
+        donor_name,
+        amount,
+        reason: entry.reason.clone(),
+        date: entry.date.clone(),
+        promotion,
+        premium: premium.map(|(update, _)| update),
+    }))
+}
+
+/// The alert embed's sidebar color (Tailwind green-500): good news,
+/// next to the red of the missing-scopes alert.
+const DONATION_ALERT_COLOR: u32 = 0x22C55E;
+
+/// The most of a donation's reason the alert quotes, in characters:
+/// what a Discord embed field holds.
+const ALERT_REASON_MAX: usize = 1024;
+
+/// Absolute origin for the alert's module link, like the admin-scope
+/// alert's.
+const SITE_ORIGIN: &str = "https://mutamarket.com";
+
+/// What the admin Discord channel is told about a new donation.
+#[derive(Debug, Clone)]
+pub struct DonationAlert {
+    pub donor_id: i64,
+    /// Empty for a donor ESI has not named yet (a fresh stub).
+    pub donor_name: String,
+    pub amount: f64,
+    pub reason: Option<String>,
+    /// The journal entry's date, ISO 8601.
+    pub date: String,
+    pub promotion: Option<Promotion>,
+    pub premium: Option<premium::PremiumUpdate>,
+}
+
+/// The webhook message for a donation: one embed and no `content`, so
+/// it informs without pinging anyone, whatever the reason says.
+pub fn donation_alert_body(alert: &DonationAlert) -> serde_json::Value {
+    let donor = if alert.donor_name.is_empty() {
+        format!("Character {}", alert.donor_id)
+    } else {
+        alert.donor_name.clone()
+    };
+    let mut fields = Vec::new();
+    if let Some(reason) = alert
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
+        let reason: String = reason.chars().take(ALERT_REASON_MAX).collect();
+        fields.push(serde_json::json!({ "name": "Reason", "value": reason }));
+    }
+    if let Some(promotion) = alert.promotion {
+        let day_word = if promotion.days == 1 { "day" } else { "days" };
+        fields.push(serde_json::json!({
+            "name": "Promotion",
+            "value": format!(
+                "[Module {id}]({SITE_ORIGIN}/modules/{id}) for {} {day_word}, until {}",
+                promotion.days,
+                premium::format_ymd(promotion.until),
+                id = promotion.module_id,
+            ),
+        }));
+    }
+    if let Some(update) = &alert.premium {
+        let value = match update.paid_until {
+            Some(paid_until) => {
+                let month_word = if update.months_paid == 1 {
+                    "month"
+                } else {
+                    "months"
+                };
+                format!(
+                    "{} {month_word}, until {}",
+                    update.months_paid,
+                    premium::format_ymd(paid_until),
+                )
+            }
+            None => format!("{} ISK on the balance", format_isk(update.rest_amount)),
+        };
+        fields.push(serde_json::json!({ "name": "Premium", "value": value }));
+    }
+    serde_json::json!({
+        "embeds": [{
+            "title": "Donation received",
+            "description": format!("**{donor}** sent {} ISK", format_isk(alert.amount)),
+            "color": DONATION_ALERT_COLOR,
+            "fields": fields,
+            "timestamp": alert.date,
+        }],
+        "allowed_mentions": { "parse": [] },
+    })
+}
+
+async fn post_donation_alert(
+    webhook_url: &str,
+    alert: &DonationAlert,
+) -> Result<(), reqwest::Error> {
+    reqwest::Client::new()
+        .post(webhook_url)
+        .json(&donation_alert_body(alert))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(())
 }
 
 /// Latest-donations floor: only gifts over 10M ISK make the recent
@@ -540,6 +671,75 @@ mod tests {
         monthly: DEFAULT_MONTHLY_COST,
         yearly: DEFAULT_YEARLY_COST,
     };
+
+    #[test]
+    fn a_promoting_donation_is_announced_with_its_module() {
+        // 2026-12-01 and 2026-12-03, in epoch seconds.
+        const DEC_1: i64 = 1_796_083_200;
+        let body = donation_alert_body(&DonationAlert {
+            donor_id: 90_000_001,
+            donor_name: "Seller".to_owned(),
+            amount: 60_000_000.0,
+            reason: Some("promote 1047593018621".to_owned()),
+            date: "2026-12-01T10:00:00Z".to_owned(),
+            promotion: Some(Promotion {
+                module_id: 1_047_593_018_621,
+                days: 2,
+                cost: 50_000_000.0,
+                until: DEC_1 + 2 * 86_400,
+            }),
+            premium: Some(PremiumUpdate {
+                months_paid: 0,
+                rest_amount: 10_000_000.0,
+                amount_needed_for_next_month: 90_000_000.0,
+                paid_until: None,
+            }),
+        });
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "embeds": [{
+                    "title": "Donation received",
+                    "description": "**Seller** sent 60,000,000 ISK",
+                    "color": 2_278_750,
+                    "fields": [
+                        { "name": "Reason", "value": "promote 1047593018621" },
+                        {
+                            "name": "Promotion",
+                            "value": "[Module 1047593018621](https://mutamarket.com/modules/1047593018621) for 2 days, until 2026-12-03",
+                        },
+                        { "name": "Premium", "value": "10,000,000 ISK on the balance" },
+                    ],
+                    "timestamp": "2026-12-01T10:00:00Z",
+                }],
+                "allowed_mentions": { "parse": [] },
+            })
+        );
+
+        // A promotion that used the donation up says nothing of premium,
+        // and a reason of blanks is no reason.
+        let body = donation_alert_body(&DonationAlert {
+            donor_id: 90_000_001,
+            donor_name: "Seller".to_owned(),
+            amount: 25_000_000.0,
+            reason: Some("  ".to_owned()),
+            date: "2026-12-01T10:00:00Z".to_owned(),
+            promotion: Some(Promotion {
+                module_id: 7,
+                days: 1,
+                cost: 25_000_000.0,
+                until: DEC_1,
+            }),
+            premium: None,
+        });
+        assert_eq!(
+            body["embeds"][0]["fields"],
+            serde_json::json!([{
+                "name": "Promotion",
+                "value": "[Module 7](https://mutamarket.com/modules/7) for 1 day, until 2026-12-01",
+            }])
+        );
+    }
 
     fn plain(update: &PremiumUpdate, ad_free: bool) -> MailContent<'_> {
         MailContent {

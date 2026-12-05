@@ -970,20 +970,28 @@ async fn wallet_donations(deps: &JobDeps) -> Result<RunReport, String> {
         });
     };
 
-    crate::donations::sync_wallet_donations(&deps.pool, &deps.esi, &deps.sso, character_id)
-        .await
-        .map(|stats| RunReport {
-            metrics: vec![
-                ("donations", stats.donations as i64),
-                ("new", stats.created as i64),
-            ],
-            summary: format!(
-                "{} journal entries, {} donations, {} new",
-                stats.entries, stats.donations, stats.created,
-            ),
-            items: stats.created as i64,
-        })
-        .map_err(|error| error.to_string())
+    // New donations are announced on the admin alert webhook, when set.
+    let webhook = std::env::var(crate::admin_scopes::ALERT_WEBHOOK_ENV).ok();
+    crate::donations::sync_wallet_donations(
+        &deps.pool,
+        &deps.esi,
+        &deps.sso,
+        character_id,
+        webhook.as_deref(),
+    )
+    .await
+    .map(|stats| RunReport {
+        metrics: vec![
+            ("donations", stats.donations as i64),
+            ("new", stats.created as i64),
+        ],
+        summary: format!(
+            "{} journal entries, {} donations, {} new",
+            stats.entries, stats.donations, stats.created,
+        ),
+        items: stats.created as i64,
+    })
+    .map_err(|error| error.to_string())
 }
 
 /// The legacy hourly `app:check-admin-scopes`: the service character
