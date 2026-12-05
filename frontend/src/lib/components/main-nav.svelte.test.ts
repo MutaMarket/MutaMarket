@@ -56,11 +56,27 @@ describe('main-nav', () => {
     await expect.element(screen.getByRole('dialog')).toBeInTheDocument();
 
     const drawer = links(screen.baseElement as HTMLElement);
-    for (const href of ['/', '/sell/modules', '/offers', '/calculator', '/personal/contracts']) {
+    for (const href of [
+      '/',
+      '/sell/modules',
+      '/offers',
+      '/calculator',
+      '/damage-solver',
+      '/personal/contracts',
+    ]) {
       expect(drawer).toContain(href);
     }
     await screen.getByRole('dialog').getByRole('link', { name: 'Calculator' }).click();
     await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('tags the damage solver as new, for guests too', async () => {
+    const screen = await render(MainNav, { nav: null });
+    const link = screen.container.querySelector('nav a[href="/damage-solver"]');
+    expect(link?.textContent).toContain(t('nav.links.damageSolver'));
+    expect(link?.querySelector('[data-badge]')?.textContent?.trim()).toBe(t('nav.links.new'));
+    // Only it carries the tag.
+    expect(screen.container.querySelectorAll('nav [data-badge]')).toHaveLength(1);
   });
 
   it('names the logo link and labels the navigation and More menu', async () => {

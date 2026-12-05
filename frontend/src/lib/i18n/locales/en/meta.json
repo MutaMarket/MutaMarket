@@ -150,5 +150,9 @@
   },
   "adminErrors": {
     "title": "Errors"
+  },
+  "damageSolver": {
+    "title": "Damage Solver",
+    "description": "Paste an EVE Online fit and find the best damage modules and rigs for it: market modules, abyssal modules on contracts and your own."
   }
 }
