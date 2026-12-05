@@ -6,7 +6,8 @@
 //! directory to force a fresh download. The mutaplasmid definitions are
 //! refetched on every reseed, being a single unversioned file. When the database already carries the latest SDE build
 //! the import is skipped entirely (the docker bootstrap runs this on every
-//! `up`); set `SDE_FORCE=1` to reseed anyway.
+//! `up`); set `SDE_FORCE=1` to reseed anyway. The files the fitting
+//! simulator reads are extracted to `storage/sde/engine` on the way.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -42,8 +43,14 @@ async fn main() -> Result<(), Error> {
     let pool = db::connect().await?;
     db::migrate(&pool).await?;
 
+    // The fitting simulator reads the SDE's own files, so they are kept
+    // on disk beside the seeded tables and follow the same build.
+    let engine_dir = mutamarket::fitting::data_dir();
+    let engine_current = mutamarket::fitting::data_build(&engine_dir) == Some(build.to_string());
+
     let force = std::env::var("SDE_FORCE").is_ok_and(|value| value == "1" || value == "true");
-    if !force && db::seeded_sde_build(&pool).await? == Some(build.to_string()) {
+    let seeded = !force && db::seeded_sde_build(&pool).await? == Some(build.to_string());
+    if seeded && engine_current {
         println!("SDE build {build} already seeded, skipping (SDE_FORCE=1 to reseed)");
         return Ok(());
     }
@@ -54,6 +61,18 @@ async fn main() -> Result<(), Error> {
     } else {
         println!("downloading {}...", zip_path.display());
         client.download_data(build, &zip_path).await?;
+    }
+
+    if !engine_current {
+        mutamarket::fitting::extract_sde(&zip_path, &engine_dir)?;
+        println!(
+            "extracted the fitting simulator's SDE files to {}",
+            engine_dir.display()
+        );
+    }
+    if seeded {
+        println!("SDE build {build} already seeded, skipping (SDE_FORCE=1 to reseed)");
+        return Ok(());
     }
 
     let extracted = extract_files(&zip_path, &REQUIRED_FILES, storage)?;

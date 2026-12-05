@@ -34,6 +34,7 @@ mod estimator;
 mod estimator_forest;
 mod estimator_training;
 mod eve_mails;
+mod fitting;
 mod historic_sales;
 mod i18n;
 mod linked_accounts;

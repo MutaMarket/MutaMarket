@@ -137,5 +137,12 @@
     "Your session has expired. Please refresh the page and try again.": "会话已过期，请刷新页面后重试。",
     "Your settings have been updated.": "你的设置已更新。",
     "Send whether the account should be ad-free.": "请说明账户是否应为无广告方案。",
-    "Ad-free premium stays on for 30 days after switching to it.": "切换到无广告高级会员后，至少保持 30 天。"
+    "Ad-free premium stays on for 30 days after switching to it.": "切换到无广告高级会员后，至少保持 30 天。",
+    "The fitting simulator is not available.": "装配模拟器不可用。",
+    "Paste a fit to simulate.": "粘贴一个装配方案以进行模拟。",
+    "That is too long to be a fit.": "内容过长，不是有效的装配方案。",
+    "A fit starts with a [Ship, Name] line.": "装配方案以 [舰船, 名称] 行开头。",
+    "That is no ship the simulator knows.": "模拟器不认识这艘舰船。",
+    "The fit holds an item that does not go where it is.": "装配方案中有物品放在了不该放的位置。",
+    "The fit holds more than a ship can.": "装配方案中的物品超出了舰船的容量。"
 }

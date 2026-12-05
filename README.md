@@ -140,5 +140,8 @@ check, lint, format and tests; `main` only takes green pull requests.
 
 ## License
 
-MIT, see `LICENSE`. EVE Online and the EVE logo are trademarks of CCP hf.;
+MIT, see `LICENSE`. The fitting simulator links
+[refine](https://github.com/DarkFenX/refine), which is AGPL-3.0-or-later, so
+a server built from this repository is run under the AGPL: keep its source
+available to the people who use it. EVE Online and the EVE logo are trademarks of CCP hf.;
 the type icons are used under the EVE developer license.

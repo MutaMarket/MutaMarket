@@ -1,0 +1,59 @@
+{"_key":1,"anchorable":false,"anchored":false,"categoryID":1,"fittableNonSingleton":false,"name":{"en":"Character"},"published":false,"useBasePrice":false}
+{"_key":25,"anchorable":false,"anchored":false,"categoryID":6,"fittableNonSingleton":false,"name":{"en":"Frigate"},"published":true,"useBasePrice":false}
+{"_key":26,"anchorable":false,"anchored":false,"categoryID":6,"fittableNonSingleton":false,"name":{"en":"Cruiser"},"published":true,"useBasePrice":false}
+{"_key":40,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Shield Booster"},"published":true,"useBasePrice":false}
+{"_key":46,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Propulsion Module"},"published":true,"useBasePrice":false}
+{"_key":55,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Projectile Weapon"},"published":true,"useBasePrice":false}
+{"_key":59,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Gyrostabilizer"},"published":true,"useBasePrice":false}
+{"_key":60,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Damage Control"},"published":true,"useBasePrice":false}
+{"_key":62,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Armor Repair Unit"},"published":true,"useBasePrice":true}
+{"_key":83,"anchorable":false,"anchored":false,"categoryID":8,"fittableNonSingleton":true,"name":{"en":"Projectile Ammo"},"published":true,"useBasePrice":false}
+{"_key":100,"anchorable":false,"anchored":false,"categoryID":18,"fittableNonSingleton":false,"name":{"en":"Combat Drone"},"published":true,"useBasePrice":false}
+{"_key":205,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Heat Sink"},"published":true,"useBasePrice":false}
+{"_key":211,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Tracking Enhancer"},"published":true,"useBasePrice":false}
+{"_key":212,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Sensor Booster"},"published":true,"useBasePrice":false}
+{"_key":213,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Tracking Computer"},"published":true,"useBasePrice":false}
+{"_key":255,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Gunnery"},"published":true,"useBasePrice":true}
+{"_key":256,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Missiles"},"published":true,"useBasePrice":true}
+{"_key":257,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Spaceship Command"},"published":true,"useBasePrice":true}
+{"_key":258,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Fleet Support"},"published":true,"useBasePrice":true}
+{"_key":266,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Corporation Management"},"published":true,"useBasePrice":true}
+{"_key":268,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Production"},"published":true,"useBasePrice":true}
+{"_key":269,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Rigging"},"published":true,"useBasePrice":true}
+{"_key":270,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Science"},"published":true,"useBasePrice":true}
+{"_key":272,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Electronic Systems"},"published":true,"useBasePrice":true}
+{"_key":273,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Drones"},"published":true,"useBasePrice":true}
+{"_key":274,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Trade"},"published":true,"useBasePrice":true}
+{"_key":275,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Navigation"},"published":true,"useBasePrice":true}
+{"_key":278,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Social"},"published":true,"useBasePrice":true}
+{"_key":302,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Magnetic Field Stabilizer"},"published":true,"useBasePrice":false}
+{"_key":303,"anchorable":false,"anchored":false,"categoryID":20,"fittableNonSingleton":false,"name":{"en":"Booster"},"published":true,"useBasePrice":false}
+{"_key":367,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Ballistic Control System"},"published":true,"useBasePrice":false}
+{"_key":372,"anchorable":false,"anchored":false,"categoryID":8,"fittableNonSingleton":true,"name":{"en":"Advanced Autocannon Ammo"},"published":true,"useBasePrice":false}
+{"_key":515,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Siege Module"},"published":true,"useBasePrice":false}
+{"_key":645,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Drone Damage Modules"},"published":true,"useBasePrice":false}
+{"_key":650,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Tractor Beam"},"published":true,"useBasePrice":false}
+{"_key":741,"anchorable":false,"anchored":false,"categoryID":20,"fittableNonSingleton":false,"name":{"en":"Cyber Engineering"},"published":true,"useBasePrice":true}
+{"_key":775,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Rig Energy Weapon"},"published":true,"useBasePrice":false}
+{"_key":776,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Rig Hybrid Weapon"},"published":true,"useBasePrice":false}
+{"_key":777,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Rig Projectile Weapon"},"published":true,"useBasePrice":false}
+{"_key":778,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Rig Drones"},"published":true,"useBasePrice":false}
+{"_key":779,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Rig Launcher"},"published":true,"useBasePrice":false}
+{"_key":781,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Rig Core"},"published":true,"useBasePrice":false}
+{"_key":900,"anchorable":false,"anchored":false,"categoryID":6,"fittableNonSingleton":false,"name":{"en":"Marauder"},"published":true,"useBasePrice":false}
+{"_key":907,"anchorable":false,"anchored":false,"categoryID":8,"fittableNonSingleton":true,"name":{"en":"Tracking Script"},"published":true,"useBasePrice":false}
+{"_key":1189,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Micro Jump Drive"},"published":true,"useBasePrice":true}
+{"_key":1209,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Shields"},"published":true,"useBasePrice":true}
+{"_key":1210,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Armor"},"published":true,"useBasePrice":true}
+{"_key":1213,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Targeting"},"published":true,"useBasePrice":true}
+{"_key":1216,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Engineering"},"published":true,"useBasePrice":true}
+{"_key":1217,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Scanning"},"published":true,"useBasePrice":true}
+{"_key":1218,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Resource Processing"},"published":true,"useBasePrice":true}
+{"_key":1220,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Neural Enhancement"},"published":true,"useBasePrice":true}
+{"_key":1240,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Subsystems"},"published":true,"useBasePrice":true}
+{"_key":1241,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Planet Management"},"published":true,"useBasePrice":true}
+{"_key":1545,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Structure Management"},"published":true,"useBasePrice":true}
+{"_key":1964,"anchorable":false,"anchored":false,"categoryID":17,"fittableNonSingleton":false,"name":{"en":"Mutaplasmids"},"published":true,"useBasePrice":false}
+{"_key":1988,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Entropic Radiation Sink"},"published":true,"useBasePrice":false}
+{"_key":4067,"anchorable":false,"anchored":false,"categoryID":7,"fittableNonSingleton":false,"name":{"en":"Vorton Projector Upgrade"},"published":true,"useBasePrice":false}
+{"_key":4734,"anchorable":false,"anchored":false,"categoryID":16,"fittableNonSingleton":false,"name":{"en":"Sequencing"},"published":true,"useBasePrice":true}

@@ -1,6 +1,7 @@
 //! Per-client request limits on the routes that fan out to ESI or start
 //! background work for the caller (module appraisal, asset and contract
-//! refreshes, re-estimation). Without them a script posting random ids
+//! refreshes, re-estimation), and on the fitting solver, whose searches
+//! load the machine instead. Without them a script posting random ids
 //! burns the app's ESI error budget, which throttles every job and the
 //! login callback with it. Clients are told apart by the proxy's
 //! `X-Forwarded-For` (Caddy sets it); requests without one, such as the
@@ -30,6 +31,7 @@ const LIMITED: &[(&str, &str)] = &[
     ("POST", "/personal/modules"),
     ("POST", "/personal/contracts"),
     ("POST", "/estimate/"),
+    ("POST", "/api/fitting/solve"),
 ];
 
 /// Laravel's throttle response text.
@@ -117,6 +119,8 @@ mod tests {
     fn only_the_fan_out_routes_are_limited() {
         assert!(limited(&Method::POST, "/modules"));
         assert!(limited(&Method::POST, "/estimate/42"));
+        assert!(limited(&Method::POST, "/api/fitting/solve"));
+        assert!(!limited(&Method::POST, "/api/fitting/fit"));
         assert!(!limited(&Method::GET, "/api/modules/type/1"));
         assert!(!limited(&Method::POST, "/offers"));
     }

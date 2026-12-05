@@ -75,7 +75,17 @@ async fn main() {
         tracing::info!("scheduler enabled");
     }
 
-    let app = mutamarket::server::router(
+    // Loaded in the background so the first fit is not the one to wait
+    // for the engine's data.
+    let fitting = mutamarket::fitting::Handle::from_env();
+    tokio::spawn({
+        let fitting = fitting.clone();
+        async move {
+            fitting.get().await;
+        }
+    });
+
+    let app = mutamarket::server::router_with_fitting(
         pool,
         esi,
         sso,
@@ -83,6 +93,7 @@ async fn main() {
         estimator,
         reference,
         Some(scheduler),
+        fitting,
     );
 
     tracing::info!("listening on http://{addr}");

@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 pub mod db;
+pub mod fitting;
 pub mod http;
 
 use std::fs::File;

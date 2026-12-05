@@ -1,0 +1,36 @@
+{"_key":1,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted"}
+{"_key":2,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Reduces the speed of the target"}}
+{"_key":3,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted"}
+{"_key":4,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"untargeted","tooltipText":{"en":"Temporarily increases squadron speed and signature radius"}}
+{"_key":5,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"pointTargeted","tooltipText":{"en":"Teleports the squadron 100km"}}
+{"_key":6,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"untargeted"}
+{"_key":7,"disallowInHighSec":true,"disallowInLowSec":true,"targetMode":"pointTargeted","tooltipText":{"en":"Fires an unguided projectile that deals area damage"}}
+{"_key":9,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"untargeted","tooltipText":{"en":"Temporarily increases squadron speed"}}
+{"_key":10,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Prevents target from warping"}}
+{"_key":11,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Disrupts the capacitor of target ship"}}
+{"_key":12,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Has a chance to disrupt target sensors and prevent locking"}}
+{"_key":13,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"untargeted","tooltipText":{"en":"Temporarily increases squadron speed and defense"}}
+{"_key":14,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted"}
+{"_key":16,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Reduces target speed, prevents warping and microwarpdrive activation.\nOnly effective against fighter and drone targets."}}
+{"_key":17,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted"}
+{"_key":18,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Powerful special attack effective against large targets.\nMust be rearmed periodically."},"turretGraphicID":11515}
+{"_key":19,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Powerful special attack effective against large targets\nMust be rearmed periodically"},"turretGraphicID":11517}
+{"_key":20,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Powerful special attack effective against large targets.\nMust be rearmed periodically."},"turretGraphicID":11516}
+{"_key":21,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Powerful special attack effective against large targets.\nMust be rearmed periodically."},"turretGraphicID":11518}
+{"_key":22,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard short range attack"},"turretGraphicID":21843}
+{"_key":23,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard medium range attack"},"turretGraphicID":21842}
+{"_key":24,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard short range attack"},"turretGraphicID":21846}
+{"_key":25,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard medium range attack"},"turretGraphicID":21847}
+{"_key":26,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard short range attack"},"turretGraphicID":21849}
+{"_key":27,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard medium range attack"},"turretGraphicID":21848}
+{"_key":29,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard attack effective against fighters and drones"},"turretGraphicID":11515}
+{"_key":30,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard attack effective against fighters and drones"},"turretGraphicID":11517}
+{"_key":31,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard attack effective against fighters and drones"},"turretGraphicID":11516}
+{"_key":32,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard attack effective against fighters and drones"},"turretGraphicID":11518}
+{"_key":33,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Powerful special attack\nMust be rearmed periodically"},"turretGraphicID":11515}
+{"_key":34,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Powerful special attack\nMust be rearmed periodically"},"turretGraphicID":11517}
+{"_key":35,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Powerful special attack\nMust be rearmed periodically"},"turretGraphicID":11516}
+{"_key":36,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Powerful special attack\nMust be rearmed periodically"},"turretGraphicID":11518}
+{"_key":38,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Collides with target, destroying the squadron and dealing significant damage"}}
+{"_key":44,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard short range attack"},"turretGraphicID":21844}
+{"_key":45,"disallowInHighSec":false,"disallowInLowSec":false,"targetMode":"itemTargeted","tooltipText":{"en":"Standard short range attack"},"turretGraphicID":21845}
