@@ -16,7 +16,9 @@
     "collections": "Коллекции",
     "offers": "Предложения",
     "myModules": "Мои модули",
-    "unreadOffers": "Непрочитанных сообщений по предложениям: {count}"
+    "unreadOffers": "Непрочитанных сообщений по предложениям: {count}",
+    "damageSolver": "Damage Solver",
+    "new": "Новое"
   },
   "menu": {
     "myProfile": "Мой профиль",

@@ -16,6 +16,7 @@ pub mod donations;
 pub mod environment;
 pub mod esi;
 pub mod estimator;
+pub mod fitting;
 pub mod i18n;
 pub mod mails;
 pub mod metrics;

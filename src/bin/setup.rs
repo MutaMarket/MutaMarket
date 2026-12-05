@@ -418,7 +418,7 @@ async fn main() {
         );
         if token.is_empty() {
             patreon_token = token;
-            patreon_tier_ids = String::new();
+            patreon_tier_ids.clear();
             break;
         }
         match patreon_tiers(&http, &token).await {

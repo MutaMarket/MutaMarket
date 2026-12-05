@@ -1,0 +1,139 @@
+{
+  "page": {
+    "title": "Damage Solver",
+    "subtitle": "Find the damage modules that give your fit the most, from the market, contracts and your own hangar"
+  },
+  "paste": {
+    "label": "Fit in EFT format",
+    "placeholder": "[Vargur, My fit]\nGyrostabilizer II\n...",
+    "simulate": "Simulate",
+    "copy": "Copy EFT",
+    "fit": "Fit",
+    "unknown": "Not recognized. Kept in the fit text, but not simulated:"
+  },
+  "search": {
+    "module": "Search for a module",
+    "drone": "Add drones",
+    "nothing": "Nothing found"
+  },
+  "stats": {
+    "dps": "DPS",
+    "volley": "Volley",
+    "ehp": "EHP",
+    "cpu": "CPU",
+    "powergrid": "Powergrid",
+    "calibration": "Calibration",
+    "droneBandwidth": "Drone bandwidth"
+  },
+  "racks": {
+    "high": "High slots",
+    "mid": "Mid slots",
+    "low": "Low slots",
+    "rigs": "Rigs",
+    "drones": "Drones",
+    "empty": "Empty slot",
+    "offline": "offline",
+    "remove": "Remove {name}",
+    "extra": "Carried along, not simulated"
+  },
+  "solver": {
+    "title": "Damage solver",
+    "subtitle": "Fills the free low and rig slots with the damage modules that give the most. All skills at level V.",
+    "goal": "Goal",
+    "goals": {
+      "dps": "DPS",
+      "volley": "Volley"
+    },
+    "abyssals": "Abyssal modules",
+    "contracts": "For sale on contracts",
+    "owned": "My own modules",
+    "ownedSignIn": "Sign in to use your own modules.",
+    "tiers": "Market modules",
+    "tierNames": {
+      "t1": "Tech I",
+      "meta": "Meta",
+      "t2": "Tech II",
+      "faction": "Faction",
+      "storyline": "Storyline",
+      "deadspace": "Deadspace",
+      "officer": "Officer",
+      "t2_rigs": "Tech II rigs"
+    },
+    "budgetEach": "Max per module (optional)",
+    "budgetTotal": "Max in total",
+    "budgetHint": "With a budget, modules without a known price are left out.",
+    "refit": "Replace the fitted damage modules",
+    "ignoreCpu": "Ignore CPU",
+    "ignorePowergrid": "Ignore powergrid",
+    "solve": "Find the best modules",
+    "solving": "Searching...",
+    "ownedFitted": "Include modules fitted to a ship",
+    "ownedAssetSafety": "Include modules in asset safety",
+    "ownedAtEstimate": "Count them at their estimated value",
+    "groups": {
+      "budget": "Budget",
+      "candidates": "Modules to try",
+      "fit": "Fit"
+    },
+    "budgetRequired": "Set a budget per module or in total to search contracts."
+  },
+  "results": {
+    "none": "Nothing to fit: no free slot takes a damage module within these limits.",
+    "summary": "{candidates} modules and {abyssals} abyssal modules tried.",
+    "proven": "The first set is proven to be the best.",
+    "unproven": "The search ran out of time, a better set may exist.",
+    "use": "Use this fit",
+    "owned": "owned",
+    "noPrice": "no price",
+    "title": "Best sets",
+    "each": "{price} each",
+    "columns": {
+      "gain": "Gain",
+      "price": "Price",
+      "per": {
+        "dps": "M ISK per DPS",
+        "volley": "M ISK per volley"
+      },
+      "modules": "Modules"
+    },
+    "expand": "Show or hide the modules of set {number}"
+  },
+  "errors": {
+    "failed": "The simulator did not answer. Try again in a moment.",
+    "solveTitle": "No result"
+  },
+  "peek": {
+    "loading": "Loading module...",
+    "failed": "This module could not be loaded."
+  },
+  "ignore": {
+    "title": "Ignored modules ({count})",
+    "clear": "Clear",
+    "add": "Ignore {name} and search again",
+    "remove": "Stop ignoring {name}",
+    "short": "Ignore"
+  },
+  "howto": {
+    "title": "How it works",
+    "step1Title": "Paste a fit",
+    "step1Body": "Copy a fit from the game's fitting window or from pyfa (EFT format), paste it on the left and press Simulate.",
+    "step2Title": "Adjust it",
+    "step2Body": "Click an empty slot to add a module, the X to take one off. DPS, volley, EHP, CPU and powergrid update with every change.",
+    "step3Title": "Let the solver search",
+    "step3Body": "Set a budget, pick what it may try (market modules, abyssal modules on contracts, your own) and press Find the best modules. It fills the free low and rig slots with the damage modules that give the most.",
+    "step4Title": "Compare and take a set",
+    "step4Body": "The sets come best first with their price and what each point of damage costs. Open one to see its modules, ignore a module that is gone, then use the set or copy it as EFT.",
+    "note": "Numbers assume all skills at level V. Cargo and items the simulator does not know stay in the fit text and come back when you copy it."
+  },
+  "premium": {
+    "title": "The solver is a premium feature",
+    "body": "With premium, the solver searches every market module, every abyssal module on contracts and your own hangar for the set that gives your fit the most damage within your budget.",
+    "points": {
+      "one": "Proven best set, not a guess",
+      "two": "Abyssal modules for sale, with price and rolls",
+      "three": "Your own modules, priced at their estimate"
+    },
+    "cta": "Get premium",
+    "signIn": "Sign in and get premium"
+  }
+}

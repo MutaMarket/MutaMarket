@@ -34,8 +34,10 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/mutamarket
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      # The toolchain pinned in rust-toolchain.toml (refine needs nightly).
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: nightly-2026-11-05
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Format

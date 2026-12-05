@@ -150,5 +150,9 @@
   },
   "adminErrors": {
     "title": "Fehler"
+  },
+  "damageSolver": {
+    "title": "Damage Solver",
+    "description": "Füge ein EVE-Online-Fitting ein und finde die besten Schadensmodule und Rigs dafür: Marktmodule, Abyssal-Module auf Contracts und deine eigenen."
   }
 }

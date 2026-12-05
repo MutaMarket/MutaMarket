@@ -1,0 +1,139 @@
+{
+  "page": {
+    "title": "Damage Solver",
+    "subtitle": "Finde die Schadensmodule, die deinem Fitting am meisten bringen: vom Markt, von Contracts und aus deinem Hangar"
+  },
+  "paste": {
+    "label": "Fitting im EFT-Format",
+    "placeholder": "[Vargur, Mein Fitting]\nGyrostabilizer II\n...",
+    "simulate": "Simulieren",
+    "copy": "EFT kopieren",
+    "fit": "Fitting",
+    "unknown": "Nicht erkannt. Bleibt im Fitting-Text, wird aber nicht simuliert:"
+  },
+  "search": {
+    "module": "Modul suchen",
+    "drone": "Drohnen hinzufügen",
+    "nothing": "Nichts gefunden"
+  },
+  "stats": {
+    "dps": "DPS",
+    "volley": "Volley",
+    "ehp": "EHP",
+    "cpu": "CPU",
+    "powergrid": "Powergrid",
+    "calibration": "Kalibrierung",
+    "droneBandwidth": "Drohnenbandbreite"
+  },
+  "racks": {
+    "high": "High Slots",
+    "mid": "Mid Slots",
+    "low": "Low Slots",
+    "rigs": "Rigs",
+    "drones": "Drohnen",
+    "empty": "Leerer Slot",
+    "offline": "offline",
+    "remove": "{name} entfernen",
+    "extra": "Mitgeführt, nicht simuliert"
+  },
+  "solver": {
+    "title": "Schadensrechner",
+    "subtitle": "Füllt die freien Low- und Rig-Slots mit den Schadensmodulen, die am meisten bringen. Alle Skills auf Stufe V.",
+    "goal": "Ziel",
+    "goals": {
+      "dps": "DPS",
+      "volley": "Volley"
+    },
+    "abyssals": "Abyssal-Module",
+    "contracts": "Auf Contracts zu kaufen",
+    "owned": "Meine eigenen Module",
+    "ownedSignIn": "Melde dich an, um deine eigenen Module zu verwenden.",
+    "tiers": "Marktmodule",
+    "tierNames": {
+      "t1": "Tech I",
+      "meta": "Meta",
+      "t2": "Tech II",
+      "faction": "Faction",
+      "storyline": "Storyline",
+      "deadspace": "Deadspace",
+      "officer": "Officer",
+      "t2_rigs": "Tech-II-Rigs"
+    },
+    "budgetEach": "Maximal pro Modul (optional)",
+    "budgetTotal": "Maximal insgesamt",
+    "budgetHint": "Mit einem Budget werden Module ohne bekannten Preis weggelassen.",
+    "refit": "Vorhandene Schadensmodule ersetzen",
+    "ignoreCpu": "CPU ignorieren",
+    "ignorePowergrid": "Powergrid ignorieren",
+    "solve": "Beste Module finden",
+    "solving": "Suche läuft...",
+    "ownedFitted": "Auf Schiffen gefittete Module einbeziehen",
+    "ownedAssetSafety": "Module in Asset Safety einbeziehen",
+    "ownedAtEstimate": "Mit ihrem Schätzwert ansetzen",
+    "groups": {
+      "budget": "Budget",
+      "candidates": "Module zum Ausprobieren",
+      "fit": "Fitting"
+    },
+    "budgetRequired": "Lege ein Budget pro Modul oder insgesamt fest, um Contracts zu durchsuchen."
+  },
+  "results": {
+    "none": "Nichts zu fitten: Kein freier Slot nimmt innerhalb dieser Grenzen ein Schadensmodul auf.",
+    "summary": "{candidates} Module und {abyssals} Abyssal-Module ausprobiert.",
+    "proven": "Das erste Set ist nachweislich das beste.",
+    "unproven": "Die Suche lief in das Zeitlimit, ein besseres Set kann existieren.",
+    "use": "Dieses Fitting übernehmen",
+    "owned": "im Besitz",
+    "noPrice": "kein Preis",
+    "title": "Beste Sets",
+    "each": "{price} pro Stück",
+    "columns": {
+      "gain": "Zuwachs",
+      "price": "Preis",
+      "per": {
+        "dps": "Mio. ISK pro DPS",
+        "volley": "Mio. ISK pro Volley"
+      },
+      "modules": "Module"
+    },
+    "expand": "Module von Set {number} ein- oder ausblenden"
+  },
+  "errors": {
+    "failed": "Der Simulator hat nicht geantwortet. Versuche es gleich noch einmal.",
+    "solveTitle": "Kein Ergebnis"
+  },
+  "peek": {
+    "loading": "Modul wird geladen...",
+    "failed": "Dieses Modul konnte nicht geladen werden."
+  },
+  "ignore": {
+    "title": "Ignorierte Module ({count})",
+    "clear": "Leeren",
+    "add": "{name} ignorieren und neu suchen",
+    "remove": "{name} nicht mehr ignorieren",
+    "short": "Ignorieren"
+  },
+  "howto": {
+    "title": "So funktioniert es",
+    "step1Title": "Fitting einfügen",
+    "step1Body": "Kopiere ein Fitting aus dem Fitting-Fenster im Spiel oder aus pyfa (EFT-Format), füge es links ein und klicke auf Simulieren.",
+    "step2Title": "Anpassen",
+    "step2Body": "Klicke auf einen leeren Slot, um ein Modul hinzuzufügen, und auf das X, um eines zu entfernen. DPS, Volley, EHP, CPU und Powergrid ändern sich mit jeder Anpassung.",
+    "step3Title": "Den Rechner suchen lassen",
+    "step3Body": "Lege ein Budget fest, wähle, was ausprobiert werden darf (Marktmodule, Abyssal-Module auf Contracts, deine eigenen), und klicke auf Beste Module finden. Die freien Low- und Rig-Slots werden mit den Schadensmodulen gefüllt, die am meisten bringen.",
+    "step4Title": "Vergleichen und ein Set übernehmen",
+    "step4Body": "Die Sets stehen mit dem besten zuerst da, mit Preis und Kosten pro Schadenspunkt. Öffne eines, um seine Module zu sehen, ignoriere ein Modul, das nicht mehr verfügbar ist, und übernimm das Set oder kopiere es als EFT.",
+    "note": "Die Werte gelten für alle Skills auf Stufe V. Fracht und Gegenstände, die der Simulator nicht kennt, bleiben im Fitting-Text und sind beim Kopieren wieder dabei."
+  },
+  "premium": {
+    "title": "Der Solver ist eine Premium-Funktion",
+    "body": "Mit Premium durchsucht der Solver alle Marktmodule, alle Abyssal-Module auf Contracts und deinen eigenen Hangar nach dem Set, das deinem Fitting innerhalb deines Budgets den meisten Schaden bringt.",
+    "points": {
+      "one": "Nachweislich das beste Set, keine Schätzung",
+      "two": "Abyssal-Module im Verkauf, mit Preis und Rolls",
+      "three": "Deine eigenen Module, zum Schätzwert angesetzt"
+    },
+    "cta": "Premium holen",
+    "signIn": "Anmelden und Premium holen"
+  }
+}

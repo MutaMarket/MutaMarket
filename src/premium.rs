@@ -384,179 +384,6 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const COSTS: PremiumCosts = PremiumCosts {
-        monthly: DEFAULT_MONTHLY_COST,
-        yearly: DEFAULT_YEARLY_COST,
-    };
-
-    fn unix(year: i64, month: u32, day: u32, seconds_of_day: i64) -> i64 {
-        days_from_civil(year, month, day) * SECONDS_PER_DAY + seconds_of_day
-    }
-
-    #[test]
-    fn the_ad_free_plan_scales_the_yearly_discount_with_it() {
-        // Every price triples, so the same share of the same plan buys the
-        // same time: a year for ten months' price on both plans.
-        let now = unix(2026, 11, 1, 0);
-        let ad_free = COSTS.for_plan(true);
-        for (costs, year, quarter) in [
-            (COSTS, 1_000_000_000.0, 333_333_333.0),
-            (ad_free, 3_000_000_000.0, 999_999_999.0),
-        ] {
-            let yearly = apply_payment(costs, None, 0.0, year, now);
-            assert_eq!(yearly.months_paid, 12);
-            assert_eq!(yearly.rest_amount, 0.0);
-            assert_eq!(yearly.paid_until, Some(unix(2027, 11, 1, 0)));
-
-            let months = apply_payment(costs, None, 0.0, quarter, now);
-            assert_eq!(months.months_paid, 3);
-            assert_eq!(months.paid_until, Some(unix(2027, 2, 1, 0)));
-        }
-        // The leftover is a third of a month on either plan.
-        assert_eq!(
-            apply_payment(COSTS, None, 0.0, 333_333_333.0, now).rest_amount,
-            33_333_333.0
-        );
-        assert_eq!(
-            apply_payment(ad_free, None, 0.0, 999_999_999.0, now).rest_amount,
-            99_999_999.0
-        );
-        // A plain year's ISK on the ad-free plan buys three months, not a year.
-        let plain_year = apply_payment(ad_free, None, 0.0, 1_000_000_000.0, now);
-        assert_eq!(plain_year.months_paid, 3);
-        assert_eq!(plain_year.rest_amount, 100_000_000.0);
-    }
-
-    #[test]
-    fn civil_round_trips() {
-        assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(days_from_civil(2026, 8, 28)), (2026, 8, 28));
-        assert_eq!(civil_from_days(days_from_civil(2000, 2, 29)), (2000, 2, 29));
-    }
-
-    #[test]
-    fn php_month_addition_overflows_short_months() {
-        // Jan 31 + 1 month: Feb 31 does not exist, PHP lands on Mar 3
-        // (non-leap) / Mar 2 (leap) — never on Feb 28.
-        assert_eq!(
-            add_months_php(unix(2026, 1, 31, 3_600), 1),
-            unix(2026, 3, 3, 3_600)
-        );
-        assert_eq!(add_months_php(unix(2024, 1, 31, 0), 1), unix(2024, 3, 2, 0));
-        // Ordinary additions keep the day, across year ends too.
-        assert_eq!(
-            add_months_php(unix(2026, 8, 28, 43_210), 1),
-            unix(2026, 9, 28, 43_210)
-        );
-        assert_eq!(
-            add_months_php(unix(2026, 11, 15, 0), 3),
-            unix(2027, 2, 15, 0)
-        );
-        assert_eq!(
-            add_months_php(unix(2026, 5, 31, 0), 12),
-            unix(2027, 5, 31, 0)
-        );
-    }
-
-    #[test]
-    fn a_single_month_is_bought_exactly() {
-        let now = unix(2026, 8, 28, 0);
-        let update = apply_payment(COSTS, None, 0.0, DEFAULT_MONTHLY_COST, now);
-        assert_eq!(update.months_paid, 1);
-        assert_eq!(update.rest_amount, 0.0);
-        assert_eq!(update.amount_needed_for_next_month, 0.0);
-        assert_eq!(update.paid_until, Some(unix(2026, 9, 28, 0)));
-    }
-
-    #[test]
-    fn rests_carry_over_between_payments() {
-        let now = unix(2026, 8, 28, 0);
-        // 150M: one month, 50M held back.
-        let update = apply_payment(COSTS, None, 0.0, 150_000_000.0, now);
-        assert_eq!(update.months_paid, 1);
-        assert_eq!(update.rest_amount, 50_000_000.0);
-
-        // A later 60M tops the 50M rest up to 110M: another month, 10M
-        // rest.
-        let update = apply_payment(
-            COSTS,
-            update.paid_until,
-            update.rest_amount,
-            60_000_000.0,
-            now,
-        );
-        assert_eq!(update.months_paid, 1);
-        assert_eq!(update.rest_amount, 10_000_000.0);
-        assert_eq!(update.paid_until, Some(unix(2026, 10, 28, 0)));
-    }
-
-    #[test]
-    fn under_a_month_only_accumulates() {
-        let now = unix(2026, 8, 28, 0);
-        let update = apply_payment(COSTS, None, 0.0, 40_000_000.0, now);
-        assert_eq!(update.months_paid, 0);
-        assert_eq!(update.rest_amount, 40_000_000.0);
-        assert_eq!(update.amount_needed_for_next_month, 60_000_000.0);
-        assert_eq!(update.paid_until, None);
-
-        // The carried rest counts toward the missing amount.
-        let update = apply_payment(COSTS, None, 40_000_000.0, 25_000_000.0, now);
-        assert_eq!(update.months_paid, 0);
-        assert_eq!(update.rest_amount, 65_000_000.0);
-        assert_eq!(update.amount_needed_for_next_month, 35_000_000.0);
-    }
-
-    #[test]
-    fn yearly_blocks_apply_the_discount() {
-        let now = unix(2026, 8, 28, 0);
-        // Exactly one year.
-        let update = apply_payment(COSTS, None, 0.0, DEFAULT_YEARLY_COST, now);
-        assert_eq!(update.months_paid, 12);
-        assert_eq!(update.rest_amount, 0.0);
-        assert_eq!(update.paid_until, Some(unix(2027, 8, 28, 0)));
-
-        // 2.35B: two yearly blocks, three loose months, 50M rest.
-        let update = apply_payment(COSTS, None, 0.0, 2_350_000_000.0, now);
-        assert_eq!(update.months_paid, 27);
-        assert_eq!(update.rest_amount, 50_000_000.0);
-        assert_eq!(update.paid_until, Some(unix(2028, 11, 28, 0)));
-
-        // 999,999,999.99 stays nine loose months, no discount.
-        let update = apply_payment(COSTS, None, 0.0, 999_999_999.99, now);
-        assert_eq!(update.months_paid, 9);
-        assert!((update.rest_amount - 99_999_999.99).abs() < 1e-3);
-    }
-
-    #[test]
-    fn live_premium_extends_and_lapsed_premium_restarts() {
-        let now = unix(2026, 8, 28, 0);
-        // Live until Sep 10: a month lands on Oct 10.
-        let update = apply_payment(
-            COSTS,
-            Some(unix(2026, 9, 10, 0)),
-            0.0,
-            DEFAULT_MONTHLY_COST,
-            now,
-        );
-        assert_eq!(update.paid_until, Some(unix(2026, 10, 10, 0)));
-
-        // Expired in July: the month restarts from now.
-        let update = apply_payment(
-            COSTS,
-            Some(unix(2026, 7, 1, 0)),
-            0.0,
-            DEFAULT_MONTHLY_COST,
-            now,
-        );
-        assert_eq!(update.paid_until, Some(unix(2026, 9, 28, 0)));
-    }
-}
-
 /// Outbox kind of the notice a gifted character receives.
 pub const PREMIUM_GIFT_KIND: &str = "premium-gift";
 
@@ -965,4 +792,177 @@ pub fn premium_gift_mail(
         crate::notifications::site_origin(),
     );
     (PREMIUM_GIFT_SUBJECT.to_owned(), body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const COSTS: PremiumCosts = PremiumCosts {
+        monthly: DEFAULT_MONTHLY_COST,
+        yearly: DEFAULT_YEARLY_COST,
+    };
+
+    fn unix(year: i64, month: u32, day: u32, seconds_of_day: i64) -> i64 {
+        days_from_civil(year, month, day) * SECONDS_PER_DAY + seconds_of_day
+    }
+
+    #[test]
+    fn the_ad_free_plan_scales_the_yearly_discount_with_it() {
+        // Every price triples, so the same share of the same plan buys the
+        // same time: a year for ten months' price on both plans.
+        let now = unix(2026, 11, 1, 0);
+        let ad_free = COSTS.for_plan(true);
+        for (costs, year, quarter) in [
+            (COSTS, 1_000_000_000.0, 333_333_333.0),
+            (ad_free, 3_000_000_000.0, 999_999_999.0),
+        ] {
+            let yearly = apply_payment(costs, None, 0.0, year, now);
+            assert_eq!(yearly.months_paid, 12);
+            assert_eq!(yearly.rest_amount, 0.0);
+            assert_eq!(yearly.paid_until, Some(unix(2027, 11, 1, 0)));
+
+            let months = apply_payment(costs, None, 0.0, quarter, now);
+            assert_eq!(months.months_paid, 3);
+            assert_eq!(months.paid_until, Some(unix(2027, 2, 1, 0)));
+        }
+        // The leftover is a third of a month on either plan.
+        assert_eq!(
+            apply_payment(COSTS, None, 0.0, 333_333_333.0, now).rest_amount,
+            33_333_333.0
+        );
+        assert_eq!(
+            apply_payment(ad_free, None, 0.0, 999_999_999.0, now).rest_amount,
+            99_999_999.0
+        );
+        // A plain year's ISK on the ad-free plan buys three months, not a year.
+        let plain_year = apply_payment(ad_free, None, 0.0, 1_000_000_000.0, now);
+        assert_eq!(plain_year.months_paid, 3);
+        assert_eq!(plain_year.rest_amount, 100_000_000.0);
+    }
+
+    #[test]
+    fn civil_round_trips() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(days_from_civil(2026, 8, 28)), (2026, 8, 28));
+        assert_eq!(civil_from_days(days_from_civil(2000, 2, 29)), (2000, 2, 29));
+    }
+
+    #[test]
+    fn php_month_addition_overflows_short_months() {
+        // Jan 31 + 1 month: Feb 31 does not exist, PHP lands on Mar 3
+        // (non-leap) / Mar 2 (leap) — never on Feb 28.
+        assert_eq!(
+            add_months_php(unix(2026, 1, 31, 3_600), 1),
+            unix(2026, 3, 3, 3_600)
+        );
+        assert_eq!(add_months_php(unix(2024, 1, 31, 0), 1), unix(2024, 3, 2, 0));
+        // Ordinary additions keep the day, across year ends too.
+        assert_eq!(
+            add_months_php(unix(2026, 8, 28, 43_210), 1),
+            unix(2026, 9, 28, 43_210)
+        );
+        assert_eq!(
+            add_months_php(unix(2026, 11, 15, 0), 3),
+            unix(2027, 2, 15, 0)
+        );
+        assert_eq!(
+            add_months_php(unix(2026, 5, 31, 0), 12),
+            unix(2027, 5, 31, 0)
+        );
+    }
+
+    #[test]
+    fn a_single_month_is_bought_exactly() {
+        let now = unix(2026, 8, 28, 0);
+        let update = apply_payment(COSTS, None, 0.0, DEFAULT_MONTHLY_COST, now);
+        assert_eq!(update.months_paid, 1);
+        assert_eq!(update.rest_amount, 0.0);
+        assert_eq!(update.amount_needed_for_next_month, 0.0);
+        assert_eq!(update.paid_until, Some(unix(2026, 9, 28, 0)));
+    }
+
+    #[test]
+    fn rests_carry_over_between_payments() {
+        let now = unix(2026, 8, 28, 0);
+        // 150M: one month, 50M held back.
+        let update = apply_payment(COSTS, None, 0.0, 150_000_000.0, now);
+        assert_eq!(update.months_paid, 1);
+        assert_eq!(update.rest_amount, 50_000_000.0);
+
+        // A later 60M tops the 50M rest up to 110M: another month, 10M
+        // rest.
+        let update = apply_payment(
+            COSTS,
+            update.paid_until,
+            update.rest_amount,
+            60_000_000.0,
+            now,
+        );
+        assert_eq!(update.months_paid, 1);
+        assert_eq!(update.rest_amount, 10_000_000.0);
+        assert_eq!(update.paid_until, Some(unix(2026, 10, 28, 0)));
+    }
+
+    #[test]
+    fn under_a_month_only_accumulates() {
+        let now = unix(2026, 8, 28, 0);
+        let update = apply_payment(COSTS, None, 0.0, 40_000_000.0, now);
+        assert_eq!(update.months_paid, 0);
+        assert_eq!(update.rest_amount, 40_000_000.0);
+        assert_eq!(update.amount_needed_for_next_month, 60_000_000.0);
+        assert_eq!(update.paid_until, None);
+
+        // The carried rest counts toward the missing amount.
+        let update = apply_payment(COSTS, None, 40_000_000.0, 25_000_000.0, now);
+        assert_eq!(update.months_paid, 0);
+        assert_eq!(update.rest_amount, 65_000_000.0);
+        assert_eq!(update.amount_needed_for_next_month, 35_000_000.0);
+    }
+
+    #[test]
+    fn yearly_blocks_apply_the_discount() {
+        let now = unix(2026, 8, 28, 0);
+        // Exactly one year.
+        let update = apply_payment(COSTS, None, 0.0, DEFAULT_YEARLY_COST, now);
+        assert_eq!(update.months_paid, 12);
+        assert_eq!(update.rest_amount, 0.0);
+        assert_eq!(update.paid_until, Some(unix(2027, 8, 28, 0)));
+
+        // 2.35B: two yearly blocks, three loose months, 50M rest.
+        let update = apply_payment(COSTS, None, 0.0, 2_350_000_000.0, now);
+        assert_eq!(update.months_paid, 27);
+        assert_eq!(update.rest_amount, 50_000_000.0);
+        assert_eq!(update.paid_until, Some(unix(2028, 11, 28, 0)));
+
+        // 999,999,999.99 stays nine loose months, no discount.
+        let update = apply_payment(COSTS, None, 0.0, 999_999_999.99, now);
+        assert_eq!(update.months_paid, 9);
+        assert!((update.rest_amount - 99_999_999.99).abs() < 1e-3);
+    }
+
+    #[test]
+    fn live_premium_extends_and_lapsed_premium_restarts() {
+        let now = unix(2026, 8, 28, 0);
+        // Live until Sep 10: a month lands on Oct 10.
+        let update = apply_payment(
+            COSTS,
+            Some(unix(2026, 9, 10, 0)),
+            0.0,
+            DEFAULT_MONTHLY_COST,
+            now,
+        );
+        assert_eq!(update.paid_until, Some(unix(2026, 10, 10, 0)));
+
+        // Expired in July: the month restarts from now.
+        let update = apply_payment(
+            COSTS,
+            Some(unix(2026, 7, 1, 0)),
+            0.0,
+            DEFAULT_MONTHLY_COST,
+            now,
+        );
+        assert_eq!(update.paid_until, Some(unix(2026, 9, 28, 0)));
+    }
 }

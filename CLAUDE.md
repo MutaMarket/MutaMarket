@@ -118,6 +118,9 @@ ordering).
 - `src/modules/` module domain: ingest, queries, search, view DTOs.
 - `src/estimator/` the value estimator: random forests trained in-process,
   every model resident in memory.
+- `src/fitting/` the fitting simulator: item catalog and EFT text on the
+  SDE's own files, DarkFenX's refine engine in-process (AGPL, the reason
+  for the pinned nightly), and the damage solver ported from EFA.
 - `src/auth/` EVE SSO (JWKS-verified JWTs, owner-hash identity), sessions.
 - `src/server/` axum router, JSON API, display settings; `src/scheduler.rs`
   the background jobs; `src/view/` serializable response DTOs shared with

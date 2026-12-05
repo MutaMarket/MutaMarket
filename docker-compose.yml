@@ -88,6 +88,10 @@ services:
     volumes:
       - og-cache:/app/storage/app/public/og
       - creatives:/app/assets/img/ads
+      # The SDE files sde-import extracted for the fitting simulator, and
+      # the engine's own cache of them.
+      - sde-cache:/app/storage/sde:ro
+      - fitting-cache:/app/storage/fitting-cache
       # The machine's network counters for the admin console. A container
       # sees only its own veth, which carries the traffic between us and
       # Postgres, not the uplink the site actually runs over. sysfs keeps
@@ -165,6 +169,7 @@ services:
 
 volumes:
   postgres-data:
+  fitting-cache:
   sde-cache:
   frontend-dev-modules:
   og-cache:

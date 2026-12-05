@@ -8,6 +8,7 @@
     | 'cog'
     | 'collection'
     | 'contract'
+    | 'crosshair'
     | 'cubes'
     | 'info'
     | 'location'
@@ -25,6 +26,7 @@
     Calculator,
     ChartNoAxesCombined,
     CircleQuestionMark,
+    Crosshair,
     FileText,
     HandCoins,
     Info,
@@ -50,6 +52,7 @@
     offer: HandCoins,
     cubes: Layers,
     calculator: Calculator,
+    crosshair: Crosshair,
     chart: ChartNoAxesCombined,
     cog: Settings,
     location: MapPin,

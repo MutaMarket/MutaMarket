@@ -7,6 +7,7 @@ pub mod collection_locations;
 pub mod display;
 pub mod docs;
 pub mod estimate;
+pub mod fitting;
 pub mod limits;
 pub mod linked;
 pub mod locations;
@@ -75,6 +76,8 @@ pub struct AppState {
     /// The market-wide statistics of the browser header, computed once
     /// per window instead of once per page view.
     pub module_stats: Arc<crate::modules::stats::ModuleStatsCache>,
+    /// The fitting simulator, loaded on first use.
+    pub fitting: crate::fitting::Handle,
 }
 
 impl FromRef<AppState> for PgPool {
@@ -121,6 +124,34 @@ pub fn router(
     reference: Arc<ReferenceData>,
     scheduler: Option<SchedulerHandle>,
 ) -> Router {
+    router_with_fitting(
+        pool,
+        esi,
+        sso,
+        linked,
+        estimator,
+        reference,
+        scheduler,
+        crate::fitting::Handle::from_env(),
+    )
+}
+
+/// [`router`] with the fitting simulator handed in: production warms it
+/// up before the first request, the suites share one on their fixture.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the router's dependencies, each a different service"
+)]
+pub fn router_with_fitting(
+    pool: PgPool,
+    esi: EsiClient,
+    sso: SsoClient,
+    linked: LinkedClients,
+    estimator: Estimator,
+    reference: Arc<ReferenceData>,
+    scheduler: Option<SchedulerHandle>,
+    fitting: crate::fitting::Handle,
+) -> Router {
     admin::mark_started();
 
     let scheduler = scheduler.unwrap_or_else(|| {
@@ -149,6 +180,7 @@ pub fn router(
         activity,
         limits: Arc::new(limits::RateLimits::default()),
         module_stats: Arc::new(crate::modules::stats::ModuleStatsCache::default()),
+        fitting,
     };
 
     Router::new()
@@ -183,12 +215,28 @@ pub fn router(
 /// own database. The ESI base URL comes from `ESI_BASE_URL` when tests
 /// need a mock.
 pub async fn test_router(pool: PgPool) -> Router {
+    test_router_with_fitting(pool, crate::fitting::Handle::from_env()).await
+}
+
+/// [`test_router`] with a fitting simulator of the suite's own, loaded
+/// from its SDE fixture.
+pub async fn test_router_with_fitting(pool: PgPool, fitting: crate::fitting::Handle) -> Router {
+    let esi = EsiClient::from_env().with_failure_log(pool.clone());
+    test_router_with(pool, esi, fitting).await
+}
+
+/// [`test_router_with_fitting`] on an ESI of the suite's own, such as a
+/// mock server.
+pub async fn test_router_with(
+    pool: PgPool,
+    esi: EsiClient,
+    fitting: crate::fitting::Handle,
+) -> Router {
     let reference = crate::db::reference::load_reference(&pool)
         .await
         .expect("reference tables load");
 
-    let esi = EsiClient::from_env().with_failure_log(pool.clone());
-    router(
+    router_with_fitting(
         pool,
         esi,
         SsoClient::from_env(),
@@ -196,6 +244,7 @@ pub async fn test_router(pool: PgPool) -> Router {
         Estimator::new(),
         Arc::new(ReferenceData::from_tables(reference)),
         None,
+        fitting,
     )
 }
 
@@ -383,6 +432,9 @@ fn api_router() -> Router<AppState> {
         .route("/moderator/contracts", get(moderator::page_root))
         .route("/moderator/contracts/{*query}", get(moderator::page))
         .route("/personal/modules", get(personal::modules))
+        .route("/fitting/fit", post(fitting::fit))
+        .route("/fitting/types", get(fitting::types))
+        .route("/fitting/solve", post(fitting::solve))
         .route("/calculator", get(calculator::index_root))
         .route("/calculator/{*query}", get(calculator::index))
         .route(

@@ -16,7 +16,9 @@
     "collections": "Collections",
     "offers": "Offers",
     "myModules": "My modules",
-    "unreadOffers": "{count} unread offer messages"
+    "unreadOffers": "{count} unread offer messages",
+    "damageSolver": "Damage solver",
+    "new": "New"
   },
   "menu": {
     "myProfile": "My profile",

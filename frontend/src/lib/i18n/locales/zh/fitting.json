@@ -1,0 +1,139 @@
+{
+  "page": {
+    "title": "伤害求解器",
+    "subtitle": "从市场、合同和你自己的机库中，找出让装配伤害最高的模块"
+  },
+  "paste": {
+    "label": "EFT 格式的装配方案",
+    "placeholder": "[Vargur, 我的装配]\nGyrostabilizer II\n...",
+    "simulate": "模拟",
+    "copy": "复制 EFT",
+    "fit": "装配方案",
+    "unknown": "无法识别。保留在装配文本中，但不参与模拟："
+  },
+  "search": {
+    "module": "搜索模块",
+    "drone": "添加无人机",
+    "nothing": "未找到任何结果"
+  },
+  "stats": {
+    "dps": "DPS",
+    "volley": "齐射伤害",
+    "ehp": "EHP",
+    "cpu": "CPU",
+    "powergrid": "能量栅格",
+    "calibration": "校准值",
+    "droneBandwidth": "无人机带宽"
+  },
+  "racks": {
+    "high": "高槽",
+    "mid": "中槽",
+    "low": "低槽",
+    "rigs": "改装件",
+    "drones": "无人机",
+    "empty": "空槽位",
+    "offline": "离线",
+    "remove": "移除 {name}",
+    "extra": "随装配保留，不参与模拟"
+  },
+  "solver": {
+    "title": "伤害求解器",
+    "subtitle": "用收益最高的伤害模块填满空闲的低槽和改装件槽。所有技能按 V 级计算。",
+    "goal": "目标",
+    "goals": {
+      "dps": "DPS",
+      "volley": "齐射伤害"
+    },
+    "abyssals": "深渊模块",
+    "contracts": "合同上在售的",
+    "owned": "我自己的模块",
+    "ownedSignIn": "登录后可使用你自己的模块。",
+    "tiers": "市场模块",
+    "tierNames": {
+      "t1": "一级科技",
+      "meta": "Meta",
+      "t2": "二级科技",
+      "faction": "势力",
+      "storyline": "故事线",
+      "deadspace": "死亡空间",
+      "officer": "官员",
+      "t2_rigs": "二级科技改装件"
+    },
+    "budgetEach": "单个模块上限（可选）",
+    "budgetTotal": "总价上限",
+    "budgetHint": "设置预算后，没有已知价格的模块将被排除。",
+    "refit": "替换已装配的伤害模块",
+    "ignoreCpu": "忽略 CPU",
+    "ignorePowergrid": "忽略能量栅格",
+    "solve": "寻找最佳模块",
+    "solving": "搜索中...",
+    "ownedFitted": "包括已装配在舰船上的模块",
+    "ownedAssetSafety": "包括资产安全中的模块",
+    "ownedAtEstimate": "按估值计入价格",
+    "groups": {
+      "budget": "预算",
+      "candidates": "可尝试的模块",
+      "fit": "装配"
+    },
+    "budgetRequired": "搜索合同前，请先设置单个模块或总价的预算。"
+  },
+  "results": {
+    "none": "没有可装配的：在这些限制下没有空槽位能装伤害模块。",
+    "summary": "已尝试 {candidates} 个模块和 {abyssals} 个深渊模块。",
+    "proven": "第一组已被证明是最优的。",
+    "unproven": "搜索超时，可能存在更好的组合。",
+    "use": "使用此装配",
+    "owned": "已拥有",
+    "noPrice": "无价格",
+    "title": "最佳组合",
+    "each": "每个 {price}",
+    "columns": {
+      "gain": "提升",
+      "price": "价格",
+      "per": {
+        "dps": "每点 DPS（百万 ISK）",
+        "volley": "每点齐射（百万 ISK）"
+      },
+      "modules": "模块"
+    },
+    "expand": "显示或隐藏第 {number} 组的模块"
+  },
+  "errors": {
+    "failed": "模拟器没有响应，请稍后再试。",
+    "solveTitle": "没有结果"
+  },
+  "peek": {
+    "loading": "正在加载模块...",
+    "failed": "无法加载此模块。"
+  },
+  "ignore": {
+    "title": "已忽略的模块（{count}）",
+    "clear": "清空",
+    "add": "忽略 {name} 并重新搜索",
+    "remove": "不再忽略 {name}",
+    "short": "忽略"
+  },
+  "howto": {
+    "title": "使用方法",
+    "step1Title": "粘贴装配方案",
+    "step1Body": "从游戏的装配窗口或 pyfa 复制装配方案（EFT 格式），粘贴到左侧并点击模拟。",
+    "step2Title": "调整装配",
+    "step2Body": "点击空槽位添加模块，点击 X 移除模块。每次更改后，DPS、齐射伤害、EHP、CPU 和能量栅格都会更新。",
+    "step3Title": "让求解器搜索",
+    "step3Body": "设置预算，选择可以尝试的模块（市场模块、合同上的深渊模块、你自己的模块），然后点击寻找最佳模块。求解器会用收益最高的伤害模块填满空闲的低槽和改装件槽。",
+    "step4Title": "比较并选用一组",
+    "step4Body": "各组按从优到劣排列，并显示价格以及每点伤害的花费。展开一组查看其模块，忽略已不在售的模块，然后使用该组或复制为 EFT。",
+    "note": "数值按所有技能 V 级计算。货物以及模拟器不认识的物品会保留在装配文本中，复制时会一并带回。"
+  },
+  "premium": {
+    "title": "求解器是高级功能",
+    "body": "开通高级会员后，求解器会在所有市场模块、合同上的所有深渊模块以及你自己的机库中，搜索在预算内让装配伤害最高的组合。",
+    "points": {
+      "one": "经过证明的最优组合，而非猜测",
+      "two": "在售的深渊模块，附带价格和属性",
+      "three": "你自己的模块，按估值计价"
+    },
+    "cta": "开通高级会员",
+    "signIn": "登录并开通高级会员"
+  }
+}

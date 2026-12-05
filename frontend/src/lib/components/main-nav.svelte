@@ -31,6 +31,8 @@
     /** Set when the link needs a look: an amber ping like the character
      * button's scope warning, with this text for screen readers. */
     attention?: string;
+    /** A small tag after the title, such as "New" on a fresh feature. */
+    badge?: string;
   }
 
   interface MenuGroup {
@@ -64,6 +66,13 @@
         href: '/collections',
         icon: 'collection',
         active: path === '/collections',
+      },
+      {
+        title: t('nav.links.damageSolver'),
+        href: '/damage-solver',
+        icon: 'crosshair',
+        active: path.startsWith('/damage-solver'),
+        badge: t('nav.links.new'),
       },
     ];
     if (nav) {
@@ -203,6 +212,15 @@
   let drawerOpen = $state(false);
 </script>
 
+{#snippet badge(label: string)}
+  <span
+    class="rounded-sm bg-primary/15 px-1 py-px font-mono text-[9px] leading-none tracking-widest text-primary uppercase"
+    data-badge
+  >
+    {label}
+  </span>
+{/snippet}
+
 {#snippet attention(label: string)}
   <span class="relative ml-0.5 flex size-2" data-attention>
     <span class="absolute inset-0 animate-ping rounded-full bg-amber-500"></span>
@@ -232,6 +250,9 @@
           >
             <NavIcon icon={link.icon} />
             {link.title}
+            {#if link.badge}
+              {@render badge(link.badge)}
+            {/if}
             {#if link.attention}
               {@render attention(link.attention)}
             {/if}
@@ -330,6 +351,9 @@
               >
                 <NavIcon icon={link.icon} class="text-white/40" />
                 {link.title}
+                {#if link.badge}
+                  {@render badge(link.badge)}
+                {/if}
                 {#if link.attention}
                   {@render attention(link.attention)}
                 {/if}

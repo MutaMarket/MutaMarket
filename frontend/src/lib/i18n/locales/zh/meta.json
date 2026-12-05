@@ -150,5 +150,9 @@
   },
   "adminErrors": {
     "title": "错误"
+  },
+  "damageSolver": {
+    "title": "伤害求解器",
+    "description": "粘贴 EVE Online 装配方案，找出最佳伤害模块和改装件：市场模块、合同上的深渊模块以及你自己的模块。"
   }
 }

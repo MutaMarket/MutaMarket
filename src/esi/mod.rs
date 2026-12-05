@@ -96,6 +96,15 @@ pub struct EsiMarketDay {
     pub volume: i64,
 }
 
+/// A type's prices from `GET /latest/markets/prices/`. CCP leaves a
+/// price out for a type that did not trade.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EsiMarketPrice {
+    pub type_id: i64,
+    /// The average price of the type across New Eden.
+    pub average_price: Option<f64>,
+}
+
 /// An owned item from `GET /latest/characters/{character_id}/assets/`
 /// (and the corporation equivalent).
 #[derive(Debug, Clone, Deserialize)]
@@ -767,6 +776,21 @@ impl EsiClient {
         match response.status() {
             status if status.is_success() => Ok(response.json().await?),
             reqwest::StatusCode::NOT_FOUND => Err(EsiError::NotFound),
+            _ => Err(EsiError::UnexpectedStatus(response.fail().await)),
+        }
+    }
+
+    /// What every traded type goes for on average, across New Eden.
+    pub async fn market_prices(&self) -> Result<Vec<EsiMarketPrice>, EsiError> {
+        let request = self
+            .http
+            .get(format!("{}/latest/markets/prices/", self.base_url));
+        let response = self
+            .send("markets/prices", RateSubject::Public, request)
+            .await?;
+
+        match response.status() {
+            status if status.is_success() => Ok(response.json().await?),
             _ => Err(EsiError::UnexpectedStatus(response.fail().await)),
         }
     }

@@ -5,9 +5,13 @@
 FROM rust:1-bookworm AS chef
 RUN cargo install cargo-chef --locked
 WORKDIR /app
+# The pinned nightly (rust-toolchain.toml, for the refine fitting engine)
+# is installed once here so both stages below share the layer.
+COPY rust-toolchain.toml ./
+RUN rustup show active-toolchain
 
 FROM chef AS planner
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY src src
 COPY migrations migrations
 RUN cargo chef prepare --recipe-path recipe.json
@@ -15,7 +19,7 @@ RUN cargo chef prepare --recipe-path recipe.json
 FROM chef AS builder
 COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --recipe-path recipe.json
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY src src
 COPY migrations migrations
 # The OpenGraph renderer compiles its fonts and card textures in with
@@ -33,9 +37,10 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=builder /app/target/release/mutamarket /app/target/release/sde_import /app/target/release/setup /usr/local/bin/
 COPY assets assets
-# The api writes the OpenGraph cache and the synced store creatives.
+# The api writes the OpenGraph cache, the synced store creatives and the
+# fitting engine's data cache.
 RUN useradd --system --create-home --uid 10001 app \
-    && mkdir -p storage/app/public/og storage/sde assets/img/ads \
+    && mkdir -p storage/app/public/og storage/sde storage/fitting-cache assets/img/ads \
     && chown -R app:app /app
 USER app
 CMD ["mutamarket"]

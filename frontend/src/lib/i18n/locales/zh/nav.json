@@ -16,7 +16,9 @@
     "collections": "收藏",
     "offers": "报价",
     "myModules": "我的模块",
-    "unreadOffers": "{count} 条未读报价消息"
+    "unreadOffers": "{count} 条未读报价消息",
+    "damageSolver": "伤害求解器",
+    "new": "新"
   },
   "menu": {
     "myProfile": "我的资料",

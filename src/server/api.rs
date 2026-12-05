@@ -867,7 +867,7 @@ pub async fn search_module_cards(
 /// account's characters must have active premium. Guests get the JSON
 /// 401, everyone else without premium a 403 the frontend turns into
 /// the /premium redirect.
-async fn require_premium(
+pub(super) async fn require_premium(
     state: &AppState,
     headers: &axum::http::HeaderMap,
 ) -> Result<(), Response> {
