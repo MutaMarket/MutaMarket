@@ -5,13 +5,16 @@
 //!
 //! Needs the local database: `docker compose up -d postgres`.
 
-use axum::extract::Query;
-use axum::routing::get;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use mutamarket::auth::sso::SsoClient;
 use mutamarket::donations::{DonationSyncError, sync_wallet_donations};
 use mutamarket::esi::EsiClient;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 
 /// The service character whose wallet is read (MutaMate's stand-in).
@@ -73,6 +76,7 @@ fn mock_esi() -> Router {
                         "ref_type": "player_donation",
                         "amount": 40_000_000.0,
                         "date": "2026-08-02T09:30:00Z",
+                        "reason": "  thanks @everyone ",
                         "first_party_id": STRANGER,
                         "second_party_id": SERVICE,
                     },
@@ -175,7 +179,7 @@ async fn donations_are_recorded_once_and_credit_premium() {
     let esi = EsiClient::new(&esi_url);
     let sso = sso_stub(&esi_url);
 
-    let stats = sync_wallet_donations(&pool, &esi, &sso, SERVICE)
+    let stats = sync_wallet_donations(&pool, &esi, &sso, SERVICE, None)
         .await
         .expect("sync");
     assert_eq!((stats.entries, stats.donations, stats.created), (4, 2, 2));
@@ -255,7 +259,7 @@ async fn donations_are_recorded_once_and_credit_premium() {
 
     // A re-run sees everything already recorded: no new rows, no second
     // credit, no second mail.
-    let stats = sync_wallet_donations(&pool, &esi, &sso, SERVICE)
+    let stats = sync_wallet_donations(&pool, &esi, &sso, SERVICE, None)
         .await
         .expect("re-run");
     assert_eq!((stats.donations, stats.created), (2, 0));
@@ -275,6 +279,110 @@ async fn donations_are_recorded_once_and_credit_premium() {
     assert_eq!(mails, 1);
 }
 
+type Captured = Arc<Mutex<Vec<Value>>>;
+
+/// Mock Discord webhook: `/webhook` records every posted body, `/broken`
+/// always fails.
+fn mock_webhook(captured: Captured) -> Router {
+    async fn record(State(captured): State<Captured>, Json(body): Json<Value>) -> StatusCode {
+        captured.lock().expect("captured lock").push(body);
+        StatusCode::NO_CONTENT
+    }
+    Router::new()
+        .route("/webhook", post(record))
+        .route("/broken", post(async || StatusCode::INTERNAL_SERVER_ERROR))
+        .with_state(captured)
+}
+
+#[tokio::test]
+async fn new_donations_are_announced_on_the_alert_webhook_once() {
+    let (pool, _db) = setup().await;
+    let esi_url = start_mock(mock_esi()).await;
+    let esi = EsiClient::new(&esi_url);
+    let sso = sso_stub(&esi_url);
+    let captured: Captured = Arc::new(Mutex::new(Vec::new()));
+    let base = start_mock(mock_webhook(captured.clone())).await;
+    let webhook = format!("{base}/webhook");
+
+    let stats = sync_wallet_donations(&pool, &esi, &sso, SERVICE, Some(&webhook))
+        .await
+        .expect("sync");
+    assert_eq!((stats.created, stats.alerted), (2, 2));
+
+    let paid_until: String = sqlx::query_scalar(
+        "select to_char(premium_paid_until at time zone 'utc', 'YYYY-MM-DD')
+         from characters where id = $1",
+    )
+    .bind(DONOR)
+    .fetch_one(&pool)
+    .await
+    .expect("paid until");
+    // One embed each and no content, so nobody is pinged; the reason is
+    // trimmed and its mention parsed by nothing.
+    assert_eq!(
+        *captured.lock().expect("captured lock"),
+        vec![
+            json!({
+                "embeds": [{
+                    "title": "Donation received",
+                    "description": "**Generous Donor** sent 150,000,000 ISK",
+                    "color": 2_278_750,
+                    "fields": [
+                        { "name": "Premium", "value": format!("1 month, until {paid_until}") },
+                    ],
+                    "timestamp": "2026-08-01T12:00:00Z",
+                }],
+                "allowed_mentions": { "parse": [] },
+            }),
+            json!({
+                "embeds": [{
+                    "title": "Donation received",
+                    "description": format!("**Character {STRANGER}** sent 40,000,000 ISK"),
+                    "color": 2_278_750,
+                    "fields": [
+                        { "name": "Reason", "value": "thanks @everyone" },
+                        { "name": "Premium", "value": "40,000,000 ISK on the balance" },
+                    ],
+                    "timestamp": "2026-08-02T09:30:00Z",
+                }],
+                "allowed_mentions": { "parse": [] },
+            }),
+        ]
+    );
+
+    // A re-run has nothing new to say.
+    let stats = sync_wallet_donations(&pool, &esi, &sso, SERVICE, Some(&webhook))
+        .await
+        .expect("re-run");
+    assert_eq!((stats.created, stats.alerted), (0, 0));
+    assert_eq!(captured.lock().expect("captured lock").len(), 2);
+}
+
+#[tokio::test]
+async fn a_failing_webhook_costs_the_message_not_the_donation() {
+    let (pool, _db) = setup().await;
+    let esi_url = start_mock(mock_esi()).await;
+    let esi = EsiClient::new(&esi_url);
+    let sso = sso_stub(&esi_url);
+    let captured: Captured = Arc::new(Mutex::new(Vec::new()));
+    let base = start_mock(mock_webhook(captured.clone())).await;
+
+    let stats = sync_wallet_donations(&pool, &esi, &sso, SERVICE, Some(&format!("{base}/broken")))
+        .await
+        .expect("sync");
+    assert_eq!((stats.created, stats.alerted), (2, 0));
+    let (rows, total): (i64, f64) = sqlx::query_as(
+        "select (select count(*) from donations where journal_id = any($1)),
+                (select premium_paid_total from characters where id = $2)",
+    )
+    .bind(&JOURNAL_IDS[..])
+    .bind(DONOR)
+    .fetch_one(&pool)
+    .await
+    .expect("state");
+    assert_eq!((rows, total), (2, 150_000_000.0));
+}
+
 #[tokio::test]
 async fn an_ad_free_donor_buys_months_at_the_ad_free_price() {
     let (pool, _db) = setup().await;
@@ -289,7 +397,7 @@ async fn an_ad_free_donor_buys_months_at_the_ad_free_price() {
     let esi_url = start_mock(mock_esi()).await;
     let esi = EsiClient::new(&esi_url);
     let sso = sso_stub(&esi_url);
-    sync_wallet_donations(&pool, &esi, &sso, SERVICE)
+    sync_wallet_donations(&pool, &esi, &sso, SERVICE, None)
         .await
         .expect("sync");
 
@@ -471,7 +579,7 @@ async fn a_missing_wallet_token_fails_the_run() {
     let esi = EsiClient::new(&esi_url);
     let sso = sso_stub(&esi_url);
 
-    let error = sync_wallet_donations(&pool, &esi, &sso, TOKENLESS_SERVICE)
+    let error = sync_wallet_donations(&pool, &esi, &sso, TOKENLESS_SERVICE, None)
         .await
         .expect_err("no token means no run");
     assert!(matches!(error, DonationSyncError::NoToken));
