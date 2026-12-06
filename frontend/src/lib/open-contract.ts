@@ -39,7 +39,9 @@ export async function openContractInGame(contractId: number | undefined | null):
     notifyError(t('contracts.openInGame.failedTitle'), t('contracts.openInGame.requestFailedBody'));
     return;
   }
-  if (response.ok) {
+  // Success is the legacy referer redirect, which a manual-redirect
+  // fetch sees as an opaque redirect: not `ok`, status 0.
+  if (response.ok || response.type === 'opaqueredirect') {
     notifySuccess(
       t('contracts.actionsDropdown.openingTitle'),
       t('contracts.actionsDropdown.openingBody', { id: contractId }),
