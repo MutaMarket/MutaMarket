@@ -525,6 +525,54 @@ async fn a_pasted_fit_comes_back_with_its_numbers() {
     assert_eq!(stats["problems"], json!([]));
 }
 
+/// A Vargur as the game copies it with empty guns.
+const VARGUR_UNLOADED: &str = "[Vargur, Unloaded]
+Gyrostabilizer II
+
+Tracking Computer II
+
+800mm Repeating Cannon II
+800mm Repeating Cannon II, Republic Fleet EMP L
+800mm Repeating Cannon II
+";
+
+#[tokio::test]
+async fn guns_pasted_empty_are_loaded_with_what_hits_hardest() {
+    let (pool, _db) = crate::common::db::fresh().await;
+    let app = router(pool).await;
+    let body = simulate(&app, VARGUR_UNLOADED).await;
+    let charge = |rack: &str, at: usize| body["fit"][rack][at]["charge"]["name"].clone();
+
+    // Hail hits harder than the fleet's EMP. A gun pasted loaded keeps
+    // what it has, and a script is no ammunition.
+    assert_eq!(charge("high", 0), json!("Hail L"));
+    assert_eq!(charge("high", 1), json!("Republic Fleet EMP L"));
+    assert_eq!(charge("high", 2), json!("Hail L"));
+    assert_eq!(body["fit"]["mid"][0]["charge"], Value::Null);
+    assert!(body["stats"]["damage"]["dps"].as_f64().expect("dps") > 0.0);
+    let text = body["eft"].as_str().expect("eft");
+    assert_eq!(
+        text.matches("800mm Repeating Cannon II, Hail L\n").count(),
+        2
+    );
+
+    // So the solver has damage to raise.
+    let (status, solved) = post(&app, "/api/fitting/solve", json!({ "fit": body["fit"] })).await;
+    assert_eq!(status, StatusCode::OK, "{solved}");
+    assert!(
+        !solved["outcomes"].as_array().expect("outcomes").is_empty(),
+        "{solved}"
+    );
+
+    // What the page sends back is taken as it is: a gun unloaded there
+    // stays unloaded.
+    let mut fit = body["fit"].clone();
+    fit["high"][0]["charge"] = Value::Null;
+    let (status, edited) = post(&app, "/api/fitting/fit", json!({ "fit": fit })).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(edited["fit"]["high"][0]["charge"], Value::Null);
+}
+
 #[tokio::test]
 async fn the_fit_the_page_sends_back_reads_the_same() {
     let (pool, _db) = crate::common::db::fresh().await;

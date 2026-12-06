@@ -272,8 +272,28 @@ pub fn parse(catalog: &Catalog, text: &str) -> Result<Parsed, ParseError> {
             _ => {}
         }
     }
+    load_empty_weapons(catalog, &mut fit);
     fit.launch_drones();
     Ok(Parsed { fit, unknown })
+}
+
+/// Loads the weapons pasted without a charge: the game copies a fit
+/// that way when the guns are empty, and an unloaded gun does no damage,
+/// which leaves a damage search nothing to raise. Each takes the charge
+/// on the market that goes into it and hits hardest. Only charges that
+/// do damage count, so a probe launcher or a tracking computer stays as
+/// pasted.
+fn load_empty_weapons(catalog: &Catalog, fit: &mut Fit) {
+    let mut hardest: HashMap<TypeId, Option<TypeId>> = HashMap::new();
+    for slot in [Slot::High, Slot::Mid, Slot::Low] {
+        for module in fit.rack_mut(slot).iter_mut().flatten() {
+            if module.charge.is_none() {
+                module.charge = *hardest
+                    .entry(module.type_id)
+                    .or_insert_with(|| catalog.hardest_charge(module.type_id));
+            }
+        }
+    }
 }
 
 /// One more position on a rack, unless it is full.

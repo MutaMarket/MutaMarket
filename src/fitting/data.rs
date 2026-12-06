@@ -60,6 +60,9 @@ pub mod attr {
     pub const CHARGE_SIZE: i32 = 128;
     /// The charge groups a module takes, one attribute per group.
     pub const CHARGE_GROUPS: [i32; 5] = [604, 605, 606, 609, 610];
+    /// What a charge hits for, one attribute per damage type: EM,
+    /// explosive, kinetic and thermal.
+    pub const CHARGE_DAMAGE: [i32; 4] = [114, 116, 117, 118];
     /// The rig size of a rig, or of the rigs a hull takes.
     pub const RIG_SIZE: i32 = 1547;
 }
@@ -483,6 +486,29 @@ impl Catalog {
         };
         let parent = item.variation_parent.unwrap_or(id);
         self.variations.get(&parent).map_or(&[], Vec::as_slice)
+    }
+
+    /// The charge on the market that goes into `module` and hits the
+    /// hardest, by the damage it is listed with; the lower id of equals.
+    /// None for a module that takes no charge that does damage.
+    pub fn hardest_charge(&self, module: TypeId) -> Option<TypeId> {
+        let module = self.get(module)?;
+        if module.charge_groups.is_empty() {
+            return None;
+        }
+        let damage = |id: TypeId| -> f64 {
+            attr::CHARGE_DAMAGE
+                .iter()
+                .filter_map(|&a| self.attr(id, a))
+                .sum()
+        };
+        self.types
+            .values()
+            .filter(|t| t.published && t.market_group.is_some() && t.fits_in(module))
+            .map(|t| (t.id, damage(t.id)))
+            .filter(|&(_, hit)| hit > 0.0)
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .map(|(id, _)| id)
     }
 
     /// A type's unmodified attribute.
