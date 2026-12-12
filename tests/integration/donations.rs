@@ -230,10 +230,13 @@ async fn donations_are_recorded_once_and_credit_premium() {
         "body: {body}"
     );
     assert!(
-        body.contains("extended your premium status by 1 month until"),
+        body.contains("Your premium is extended by 1 month and now runs until"),
         "body: {body}"
     );
-    assert!(body.contains("holding 50,000,000 ISK"), "body: {body}");
+    assert!(
+        body.contains("The 50,000,000 ISK left over stay on your account"),
+        "body: {body}"
+    );
 
     // The unknown donor got a stub character, a saved-up balance below a
     // month, and no mail (no user).
@@ -421,10 +424,10 @@ async fn an_ad_free_donor_buys_months_at_the_ad_free_price() {
     .expect("outbox row");
     assert!(
         body.contains(
-            "Our ad-free premium plans are:\n\
-             - Monthly: 300,000,000 ISK/month\n\
-             - Yearly: 3,000,000,000 ISK/year (save 2 months!)\n\n\
-             You need an additional 150,000,000 ISK"
+            "Another 150,000,000 ISK and your next month starts.\n\n\
+             Our ad-free premium plans:\n\
+             - Monthly: 300,000,000 ISK\n\
+             - Yearly: 3,000,000,000 ISK (save 2 months!)\n\n"
         ),
         "body: {body}"
     );

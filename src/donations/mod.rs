@@ -276,7 +276,17 @@ async fn record_donation(
             DONATION_RECEIVED_KIND,
             &subject,
             &body,
-            serde_json::json!({ "donation_id": donation_id, "journal_id": entry.id }),
+            serde_json::json!({
+                "donation_id": donation_id,
+                "journal_id": entry.id,
+                "discord": donation_received_discord(
+                    &donor_name,
+                    amount,
+                    content,
+                    costs,
+                    &crate::notifications::site_origin(),
+                ),
+            }),
         )
         .await?;
     }
@@ -583,15 +593,60 @@ pub struct MailContent<'a> {
     pub promotion: Option<Promotion>,
 }
 
-/// The `mails/donation_received` blade template. The plan list quotes
-/// the donor's plan, so an ad-free character sees the ad-free prices. A
-/// bought promotion gets its own paragraph before the premium part.
+/// The `mails/donation_received` blade template, reworded to read
+/// warmer than legacy's: the thanks, then what the ISK did (see
+/// [`donation_summary`]).
 pub fn donation_received_mail(
     character_name: &str,
     amount: f64,
     content: MailContent<'_>,
     costs: PremiumCosts,
 ) -> (String, String) {
+    let body = format!(
+        "Hello {character_name},\n\n\
+         Thank you for your donation of {} ISK, it means a lot to us!\n\n\
+         {}\n\n\
+         Fly safe!\n\
+         The MutaMarket team",
+        format_isk(amount),
+        donation_summary(amount, content, costs),
+    );
+    (DONATION_RECEIVED_SUBJECT.to_owned(), body)
+}
+
+/// The confirmation as a Discord DM: the thanks as the content line and
+/// what the ISK did in the embed, which links the promoted module or
+/// else the premium page.
+pub fn donation_received_discord(
+    character_name: &str,
+    amount: f64,
+    content: MailContent<'_>,
+    costs: PremiumCosts,
+    origin: &str,
+) -> serde_json::Value {
+    let url = match content.promotion {
+        Some(promotion) => format!("{origin}/modules/{}", promotion.module_id),
+        None => format!("{origin}/premium"),
+    };
+    serde_json::json!({
+        "content": format!(
+            "Hey {character_name}, thank you for your donation of {} ISK, it means a lot to us!",
+            format_isk(amount),
+        ),
+        "embed": {
+            "title": "Donation received",
+            "description": donation_summary(amount, content, costs),
+            "url": url,
+            "color": crate::notifications::DISCORD_EMBED_COLOR,
+        }
+    })
+}
+
+/// What a donation did, the part mail and Discord share: a bought
+/// promotion first, then the premium it extended or the balance it was
+/// saved to. The plan list quotes the donor's plan, so an ad-free
+/// character sees the ad-free prices.
+fn donation_summary(amount: f64, content: MailContent<'_>, costs: PremiumCosts) -> String {
     let ad_free = content.ad_free;
     let plans = if ad_free {
         "ad-free premium plans"
@@ -605,27 +660,29 @@ pub fn donation_received_mail(
             let months = update.months_paid;
             let month_word = if months == 1 { "month" } else { "months" };
             let mut text = format!(
-                "We've extended your premium status by {months} {month_word} until {}.",
+                "Your premium is extended by {months} {month_word} and now runs until {}. \
+                 Enjoy!",
                 premium::format_ymd(paid_until),
             );
             if update.rest_amount > 0.0 {
                 text.push_str(&format!(
-                    "\n\nWe're holding {} ISK on your account toward your next month.",
+                    "\n\nThe {} ISK left over stay on your account and count toward your \
+                     next month.",
                     format_isk(update.rest_amount),
                 ));
             }
             text
         }
         None => format!(
-            "Your donation has been saved to your account balance, which is now {} ISK.\n\n\
-             Our {plans} are:\n\
-             - Monthly: {} ISK/month\n\
-             - Yearly: {} ISK/year (save 2 months!)\n\n\
-             You need an additional {} ISK to unlock your next month of premium.",
+            "That is not a full month of premium yet, so it went to your account balance, \
+             which is now {} ISK. Another {} ISK and your next month starts.\n\n\
+             Our {plans}:\n\
+             - Monthly: {} ISK\n\
+             - Yearly: {} ISK (save 2 months!)",
             format_isk(update.rest_amount),
+            format_isk(update.amount_needed_for_next_month),
             format_isk(costs.monthly),
             format_isk(costs.yearly),
-            format_isk(update.amount_needed_for_next_month),
         ),
     });
     let promotion_text = content.promotion.map(|promotion| {
@@ -645,21 +702,11 @@ pub fn donation_received_mail(
         }
         text
     });
-    let middle = [promotion_text, premium_text]
+    [promotion_text, premium_text]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
-        .join("\n\n");
-
-    let body = format!(
-        "Hello {character_name},\n\n\
-         Thank you for your donation of {} ISK!\n\n\
-         {middle}\n\n\
-         We appreciate your support!\n\
-         The MutaMarket Team",
-        format_isk(amount),
-    );
-    (DONATION_RECEIVED_SUBJECT.to_owned(), body)
+        .join("\n\n")
 }
 
 #[cfg(test)]
@@ -768,11 +815,11 @@ mod tests {
         assert_eq!(
             body,
             "Hello Donor,\n\n\
-             Thank you for your donation of 75,000,000 ISK!\n\n\
+             Thank you for your donation of 75,000,000 ISK, it means a lot to us!\n\n\
              Your donation promotes module 42 for 3 days, until 2026-09-28. \
              It leads the module browser wherever it matches the search.\n\n\
-             We appreciate your support!\n\
-             The MutaMarket Team",
+             Fly safe!\n\
+             The MutaMarket team",
         );
     }
 
@@ -819,11 +866,12 @@ mod tests {
         assert_eq!(
             body,
             "Hello Donor,\n\n\
-             Thank you for your donation of 150,000,000 ISK!\n\n\
-             We've extended your premium status by 1 month until 2026-09-28.\n\n\
-             We're holding 50,000,000 ISK on your account toward your next month.\n\n\
-             We appreciate your support!\n\
-             The MutaMarket Team",
+             Thank you for your donation of 150,000,000 ISK, it means a lot to us!\n\n\
+             Your premium is extended by 1 month and now runs until 2026-09-28. Enjoy!\n\n\
+             The 50,000,000 ISK left over stay on your account and count toward your next \
+             month.\n\n\
+             Fly safe!\n\
+             The MutaMarket team",
         );
     }
 
@@ -839,14 +887,15 @@ mod tests {
         assert_eq!(
             body,
             "Hello Donor,\n\n\
-             Thank you for your donation of 40,000,000 ISK!\n\n\
-             Your donation has been saved to your account balance, which is now 40,000,000 ISK.\n\n\
-             Our premium plans are:\n\
-             - Monthly: 100,000,000 ISK/month\n\
-             - Yearly: 1,000,000,000 ISK/year (save 2 months!)\n\n\
-             You need an additional 60,000,000 ISK to unlock your next month of premium.\n\n\
-             We appreciate your support!\n\
-             The MutaMarket Team",
+             Thank you for your donation of 40,000,000 ISK, it means a lot to us!\n\n\
+             That is not a full month of premium yet, so it went to your account balance, \
+             which is now 40,000,000 ISK. Another 60,000,000 ISK and your next month \
+             starts.\n\n\
+             Our premium plans:\n\
+             - Monthly: 100,000,000 ISK\n\
+             - Yearly: 1,000,000,000 ISK (save 2 months!)\n\n\
+             Fly safe!\n\
+             The MutaMarket team",
         );
     }
 
@@ -862,14 +911,56 @@ mod tests {
         assert_eq!(
             body,
             "Hello Donor,\n\n\
-             Thank you for your donation of 40,000,000 ISK!\n\n\
-             Your donation has been saved to your account balance, which is now 40,000,000 ISK.\n\n\
-             Our ad-free premium plans are:\n\
-             - Monthly: 300,000,000 ISK/month\n\
-             - Yearly: 3,000,000,000 ISK/year (save 2 months!)\n\n\
-             You need an additional 260,000,000 ISK to unlock your next month of premium.\n\n\
-             We appreciate your support!\n\
-             The MutaMarket Team",
+             Thank you for your donation of 40,000,000 ISK, it means a lot to us!\n\n\
+             That is not a full month of premium yet, so it went to your account balance, \
+             which is now 40,000,000 ISK. Another 260,000,000 ISK and your next month \
+             starts.\n\n\
+             Our ad-free premium plans:\n\
+             - Monthly: 300,000,000 ISK\n\
+             - Yearly: 3,000,000,000 ISK (save 2 months!)\n\n\
+             Fly safe!\n\
+             The MutaMarket team",
+        );
+    }
+
+    #[test]
+    fn the_discord_message_thanks_and_links_what_the_isk_did() {
+        const ORIGIN: &str = "https://mutamarket.test";
+        let update = PremiumUpdate {
+            months_paid: 1,
+            rest_amount: 0.0,
+            amount_needed_for_next_month: 0.0,
+            paid_until: Some(1_790_553_600),
+        };
+        assert_eq!(
+            donation_received_discord("Donor", 100_000_000.0, plain(&update, false), COSTS, ORIGIN),
+            serde_json::json!({
+                "content": "Hey Donor, thank you for your donation of 100,000,000 ISK, it means \
+                    a lot to us!",
+                "embed": {
+                    "title": "Donation received",
+                    "description": "Your premium is extended by 1 month and now runs until \
+                        2026-09-28. Enjoy!",
+                    "url": "https://mutamarket.test/premium",
+                    "color": 0x00F9_7316,
+                }
+            }),
+        );
+
+        let promoting = MailContent {
+            premium: None,
+            ad_free: false,
+            promotion: Some(PROMOTION),
+        };
+        assert_eq!(
+            donation_received_discord("Donor", 75_000_000.0, promoting, COSTS, ORIGIN)["embed"],
+            serde_json::json!({
+                "title": "Donation received",
+                "description": "Your donation promotes module 42 for 3 days, until 2026-09-28. \
+                    It leads the module browser wherever it matches the search.",
+                "url": "https://mutamarket.test/modules/42",
+                "color": 0x00F9_7316,
+            }),
         );
     }
 
@@ -883,9 +974,9 @@ mod tests {
         };
         let (_, body) =
             donation_received_mail("Donor", 1_000_000_000.0, plain(&update, false), COSTS);
-        assert!(body.contains("by 12 months until 2026-09-28."));
+        assert!(body.contains("by 12 months and now runs until 2026-09-28."));
         assert!(
-            !body.contains("We're holding"),
+            !body.contains("left over"),
             "no rest line when nothing is held"
         );
     }
