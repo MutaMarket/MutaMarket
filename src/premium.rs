@@ -265,6 +265,8 @@ pub async fn remove_expired_premium(pool: &PgPool, costs: PremiumCosts) -> sqlx:
     .fetch_all(pool)
     .await?;
 
+    let origin = crate::notifications::site_origin();
+    let receiver = premium_character_name();
     for (character_id, name, user_id, ad_free) in &expired {
         // One transaction per character: once the timestamp is cleared
         // the sweep predicate no longer matches, so a notice queued
@@ -278,14 +280,17 @@ pub async fn remove_expired_premium(pool: &PgPool, costs: PremiumCosts) -> sqlx:
         .execute(tx.as_mut())
         .await?;
 
-        let (subject, body) = premium_expired_mail(name, costs.for_plan(*ad_free));
+        let (subject, body) = premium_expired_mail(name, costs, *ad_free, &origin);
         crate::notifications::queue_on(
             tx.as_mut(),
             *user_id,
             PREMIUM_EXPIRED_KIND,
             &subject,
             &body,
-            serde_json::json!({ "character_id": character_id }),
+            serde_json::json!({
+                "character_id": character_id,
+                "discord": premium_expired_discord(name, costs, *ad_free, &origin, &receiver),
+            }),
         )
         .await?;
         tx.commit().await?;
@@ -296,21 +301,85 @@ pub async fn remove_expired_premium(pool: &PgPool, costs: PremiumCosts) -> sqlx:
 
 /// The `notifications/premium_expired` blade template, in its in-game
 /// variant (the mail is sent by the service character, hence
-/// "this character"; the unported Discord channel said "MutaMate").
-pub fn premium_expired_mail(character_name: &str, costs: PremiumCosts) -> (String, String) {
+/// "this character"). Beyond legacy it quotes the prices of the
+/// account's plan and, on the plain plan, points at ad-free. Legacy also
+/// promised that every feature keeps working, which stopped being true
+/// once premium gated features; the mail names what is switched off.
+pub fn premium_expired_mail(
+    character_name: &str,
+    costs: PremiumCosts,
+    ad_free: bool,
+    origin: &str,
+) -> (String, String) {
     let body = format!(
         "Hello {character_name},\n\n\
-         We just wanted to let you know that your premium account has expired, but don't \
-         worry! You can still use all the features of the site, but you will not show up as \
-         a premium member anymore.\n\n\
-         If you want to renew your premium account, you can do so by sending {} ISK per \
-         month or {} ISK for a full year (save 2 months!) to this character.\n\n\
+         We just wanted to let you know that your premium account has expired. Premium \
+         features like historic sales, similar sold modules and search alerts are switched \
+         off for now, the rest of the site works as before.\n\n\
+         {}\n\n\
          Thank you for supporting us!\n\
          The MutaMarket team",
-        format_isk(costs.monthly),
-        format_isk(costs.yearly),
+        renewal_text(costs, ad_free, origin, "this character"),
     );
     (PREMIUM_EXPIRED_SUBJECT.to_owned(), body)
+}
+
+/// The expiry notice as a Discord DM: the legacy Discord variant of the
+/// template named the service character ("MutaMate") instead of "this
+/// character", since the bot is not the one receiving the ISK. The
+/// content line is the mail's greeting and thanks in one breath, the
+/// embed carries the renewal offer and links the premium page.
+pub fn premium_expired_discord(
+    character_name: &str,
+    costs: PremiumCosts,
+    ad_free: bool,
+    origin: &str,
+    receiver: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "content": format!(
+            "Hey {character_name}, your MutaMarket premium just ran out. Thank you for \
+             supporting us! Premium features like historic sales, similar sold modules and \
+             search alerts are switched off for now. Getting them back is one ISK transfer \
+             away:"
+        ),
+        "embed": {
+            "title": "Renew your premium",
+            "description": renewal_text(costs, ad_free, origin, receiver),
+            "url": format!("{origin}/premium"),
+            "color": crate::notifications::DISCORD_EMBED_COLOR,
+        }
+    })
+}
+
+/// The renewal call to action both channels share: what to send to
+/// `receiver` for a month or a year on the account's plan. An account on
+/// the plain plan also learns what ad-free costs and where to switch
+/// (the plan has to be set before the ISK arrives, it prices the
+/// donation); an ad-free account is quoted the ad-free prices already.
+fn renewal_text(costs: PremiumCosts, ad_free: bool, origin: &str, receiver: &str) -> String {
+    let plan = costs.for_plan(ad_free);
+    let account = if ad_free {
+        "ad-free premium account"
+    } else {
+        "premium account"
+    };
+    let mut text = format!(
+        "If you want to renew your {account}, you can do so by sending {} ISK per \
+         month or {} ISK for a full year (save 2 months!) to {receiver}.",
+        format_isk(plan.monthly),
+        format_isk(plan.yearly),
+    );
+    if !ad_free {
+        let ad_free_plan = costs.for_plan(true);
+        text.push_str(&format!(
+            "\n\nWant MutaMarket without ads? Premium + Ad-free is {} ISK per month or {} ISK \
+             for a full year. Switch your plan on {origin}/premium before sending.",
+            format_isk(ad_free_plan.monthly),
+            format_isk(ad_free_plan.yearly),
+        ));
+    }
+    text
 }
 
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -802,6 +871,76 @@ mod tests {
         monthly: DEFAULT_MONTHLY_COST,
         yearly: DEFAULT_YEARLY_COST,
     };
+
+    const ORIGIN: &str = "https://mutamarket.test";
+
+    #[test]
+    fn the_expiry_mail_quotes_the_plain_plan_and_hints_at_ad_free() {
+        let (subject, body) = premium_expired_mail("Lapsed Member", COSTS, false, ORIGIN);
+        assert_eq!(subject, "Your premium subscription has expired");
+        assert_eq!(
+            body,
+            "Hello Lapsed Member,\n\n\
+             We just wanted to let you know that your premium account has expired. Premium \
+             features like historic sales, similar sold modules and search alerts are \
+             switched off for now, the rest of the site works as before.\n\n\
+             If you want to renew your premium account, you can do so by sending 100,000,000 \
+             ISK per month or 1,000,000,000 ISK for a full year (save 2 months!) to this \
+             character.\n\n\
+             Want MutaMarket without ads? Premium + Ad-free is 300,000,000 ISK per month or \
+             3,000,000,000 ISK for a full year. Switch your plan on \
+             https://mutamarket.test/premium before sending.\n\n\
+             Thank you for supporting us!\n\
+             The MutaMarket team",
+        );
+    }
+
+    #[test]
+    fn an_ad_free_account_is_quoted_the_ad_free_prices_without_the_hint() {
+        let (_, body) = premium_expired_mail("Lapsed Member", COSTS, true, ORIGIN);
+        assert_eq!(
+            body,
+            "Hello Lapsed Member,\n\n\
+             We just wanted to let you know that your premium account has expired. Premium \
+             features like historic sales, similar sold modules and search alerts are \
+             switched off for now, the rest of the site works as before.\n\n\
+             If you want to renew your ad-free premium account, you can do so by sending \
+             300,000,000 ISK per month or 3,000,000,000 ISK for a full year (save 2 months!) \
+             to this character.\n\n\
+             Thank you for supporting us!\n\
+             The MutaMarket team",
+        );
+    }
+
+    #[test]
+    fn the_expiry_discord_message_names_the_receiver_and_links_premium() {
+        assert_eq!(
+            premium_expired_discord("Lapsed Member", COSTS, false, ORIGIN, "MutaMate"),
+            serde_json::json!({
+                "content": "Hey Lapsed Member, your MutaMarket premium just ran out. Thank \
+                    you for supporting us! Premium features like historic sales, similar \
+                    sold modules and search alerts are switched off for now. Getting them \
+                    back is one ISK transfer away:",
+                "embed": {
+                    "title": "Renew your premium",
+                    "description": "If you want to renew your premium account, you can do so \
+                        by sending 100,000,000 ISK per month or 1,000,000,000 ISK for a full \
+                        year (save 2 months!) to MutaMate.\n\n\
+                        Want MutaMarket without ads? Premium + Ad-free is 300,000,000 ISK per \
+                        month or 3,000,000,000 ISK for a full year. Switch your plan on \
+                        https://mutamarket.test/premium before sending.",
+                    "url": "https://mutamarket.test/premium",
+                    "color": 0x00F9_7316,
+                }
+            }),
+        );
+        assert_eq!(
+            premium_expired_discord("Lapsed Member", COSTS, true, ORIGIN, "MutaMate")["embed"]["description"],
+            "If you want to renew your ad-free premium account, you can do so by sending \
+             300,000,000 ISK per month or 3,000,000,000 ISK for a full year (save 2 months!) \
+             to MutaMate.",
+        );
+    }
 
     fn unix(year: i64, month: u32, day: u32, seconds_of_day: i64) -> i64 {
         days_from_civil(year, month, day) * SECONDS_PER_DAY + seconds_of_day
