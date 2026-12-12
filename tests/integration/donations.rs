@@ -524,25 +524,60 @@ async fn expired_premium_is_cleared_and_announced_only_for_owned_characters() {
         ],
     );
 
-    let (kind, subject, body): (String, String, String) =
-        sqlx::query_as("select kind, subject, body from notification_outbox where user_id = $1")
-            .bind(user_id)
-            .fetch_one(&pool)
-            .await
-            .expect("expiry notice");
+    let (kind, subject, body, payload): (String, String, String, serde_json::Value) =
+        sqlx::query_as(
+            "select kind, subject, body, payload from notification_outbox where user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .expect("expiry notice");
+    let origin = mutamarket::notifications::site_origin();
+    let receiver = mutamarket::premium::premium_character_name();
+    let ad_free_hint = format!(
+        "Want MutaMarket without ads? Premium + Ad-free is 300,000,000 ISK per month or \
+         3,000,000,000 ISK for a full year. Switch your plan on {origin}/premium before sending."
+    );
     assert_eq!(kind, "premium-expired");
     assert_eq!(subject, "Your premium subscription has expired");
     assert_eq!(
         body,
-        "Hello Lapsed Member,\n\n\
-         We just wanted to let you know that your premium account has expired, but don't \
-         worry! You can still use all the features of the site, but you will not show up as \
-         a premium member anymore.\n\n\
-         If you want to renew your premium account, you can do so by sending 100,000,000 ISK \
-         per month or 1,000,000,000 ISK for a full year (save 2 months!) to this \
-         character.\n\n\
-         Thank you for supporting us!\n\
-         The MutaMarket team",
+        format!(
+            "Hello Lapsed Member,\n\n\
+             We just wanted to let you know that your premium account has expired. Premium \
+             features like historic sales, similar sold modules and search alerts are \
+             switched off for now, the rest of the site works as before.\n\n\
+             If you want to renew your premium account, you can do so by sending 100,000,000 \
+             ISK per month or 1,000,000,000 ISK for a full year (save 2 months!) to this \
+             character.\n\n\
+             {ad_free_hint}\n\n\
+             Thank you for supporting us!\n\
+             The MutaMarket team"
+        ),
+    );
+    // The Discord DM carries the same call to action, naming the
+    // character the ISK goes to.
+    assert_eq!(
+        payload,
+        serde_json::json!({
+            "character_id": EXPIRED_OWNED,
+            "discord": {
+                "content": "Hey Lapsed Member, your MutaMarket premium just ran out. Thank \
+                    you for supporting us! Premium features like historic sales, similar \
+                    sold modules and search alerts are switched off for now. Getting them \
+                    back is one ISK transfer away:",
+                "embed": {
+                    "title": "Renew your premium",
+                    "description": format!(
+                        "If you want to renew your premium account, you can do so by sending \
+                         100,000,000 ISK per month or 1,000,000,000 ISK for a full year \
+                         (save 2 months!) to {receiver}.\n\n{ad_free_hint}"
+                    ),
+                    "url": format!("{origin}/premium"),
+                    "color": 0x00F9_7316,
+                }
+            }
+        }),
     );
 
     // A second sweep finds nothing new and sends nothing new.
