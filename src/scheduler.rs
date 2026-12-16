@@ -97,8 +97,9 @@ const ESTIMATOR_MODELS_INTERVAL: Duration = Duration::from_secs(15 * 60);
 /// Hourly like the legacy `app:search-training-modules` schedule.
 const TRAINING_MODULES_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
-/// Relist-based contract failure inference; hourly, right behind the
-/// half-hourly contract sweep that archives the contracts it reads.
+/// Contract failure inference from expiries and relists; hourly, right
+/// behind the half-hourly contract sweep that archives the contracts it
+/// reads.
 const CONTRACT_RELISTS_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// Unread-offer-message notifier cadence, like the legacy every-minute
@@ -1215,18 +1216,23 @@ async fn training_modules(deps: &JobDeps) -> Result<RunReport, String> {
 }
 
 async fn contract_relists(deps: &JobDeps) -> Result<RunReport, String> {
+    let unsold = contracts::expiry::resolve_unsold(&deps.pool)
+        .await
+        .map_err(|error| error.to_string())?;
     contracts::relists::infer_failed_relists(&deps.pool)
         .await
         .map(|stats| RunReport {
             metrics: vec![
+                ("unsold", unsold as i64),
                 ("resolved", stats.resolved as i64),
                 ("conflicting", stats.conflicting as i64),
             ],
             summary: format!(
-                "{} contracts proven failed, {} confirmed, {} still recorded as completed",
+                "{unsold} contracts expired unsold, {} proven failed by a relist, \
+                 {} confirmed, {} still recorded as completed",
                 stats.resolved, stats.confirmed, stats.conflicting
             ),
-            items: stats.resolved as i64,
+            items: (unsold + stats.resolved) as i64,
         })
         .map_err(|error| error.to_string())
 }
