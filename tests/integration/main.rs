@@ -24,6 +24,7 @@ mod client_resources;
 mod collection_auto_sync;
 mod collection_locations;
 mod collections;
+mod contract_expiry;
 mod contract_relists;
 mod contracts;
 mod cross_site;

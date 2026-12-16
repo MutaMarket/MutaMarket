@@ -175,17 +175,20 @@ async fn historic_contracts(
 }
 
 /// The ESI personal contracts, the legacy `CharacterContract` source:
-/// raw statuses folded through `ContractStatus::parse`, `is_private`
-/// from the availability, the acceptor by its universe-names category,
-/// and the item `types` instead of module cards.
+/// raw statuses (expired ones resolved, see `contracts::expiry`) folded
+/// through `ContractStatus::parse`, `is_private` from the availability,
+/// the acceptor by its universe-names category, and the item `types`
+/// instead of module cards.
 async fn character_contracts(
     state: &AppState,
     characters: &[i64],
     range: &(String, String),
 ) -> sqlx::Result<Vec<serde_json::Value>> {
+    let current_status = &*crate::contracts::expiry::CURRENT_STATUS;
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "select cc.id, cc.type, cc.unified_price as price, cc.asking_for_items, cc.plex_count,
-                cc.non_abyssal_modules_count, cc.abyssal_modules_count, cc.status,
+                cc.non_abyssal_modules_count, cc.abyssal_modules_count,
+                {current_status} as status,
                 cc.availability, cc.acceptor_id, cc.acceptor_type,
                 cc.date_issued::text as date_issued, cc.date_expired::text as date_expired,
                 cc.date_accepted::text as date_accepted,
@@ -198,6 +201,7 @@ async fn character_contracts(
                 aa.id as acceptor_alliance_id, aa.name as acceptor_alliance_name,
                 aco.id as acceptor_corp_id, aco.name as acceptor_corp_name
          from character_contracts cc
+         left join historic_contracts hc on hc.id = cc.id
          join characters ic on ic.id = cc.issuer_id
          left join characters ac on ac.id = cc.acceptor_id and cc.acceptor_type = 'character'
          left join alliances aa on aa.id = cc.acceptor_id and cc.acceptor_type = 'alliance'

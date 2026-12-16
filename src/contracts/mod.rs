@@ -5,6 +5,7 @@
 //! contracts that vanished from the feed, and track auction bids.
 
 pub mod character;
+pub mod expiry;
 pub mod relists;
 pub mod resource;
 
