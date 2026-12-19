@@ -56,6 +56,8 @@ pub mod attr {
     pub const POWER: i32 = 30;
     /// CPU a module needs.
     pub const CPU: i32 = 50;
+    /// Drone Damage Amplifiers and some faction weapon upgrades also boost drones.
+    pub const DRONE_DAMAGE_BONUS: i32 = 1255;
     /// The charge size a module takes, or a charge is.
     pub const CHARGE_SIZE: i32 = 128;
     /// The charge groups a module takes, one attribute per group.

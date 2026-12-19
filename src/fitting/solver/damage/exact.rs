@@ -2,30 +2,31 @@
 //! sets, so it can miss one; this goes through every set there is, and each is either scored
 //! or ruled out by a bound the engine works out, so nothing better is left unseen.
 //!
-//! The bound for a set that still has slots free is the engine's number for that set with, on
-//! top, more modules than fit: for every attribute a kind of module rolls, the best the free
-//! slots and the money left could hold at each rank, and every rig as often as there are rig
-//! slots. It rests on two things that hold for damage modules and rigs: one more never lowers
-//! the damage, and neither does one that is better in an attribute. No completion of the set
-//! can then do better than the bound, so a bound that does not beat the best set found rules
-//! all of them out.
+//! Fix the rigs first. For each family and damage attribute, bound each remaining rank
+//! independently by the best bonus the budget could buy. Combine those bonuses on one
+//! hypothetical roll where possible. Otherwise fit the individual sources together, even
+//! past the slot limit. This uses the monotonicity of damage modules: improving a bonus
+//! or adding another never decreases damage. A bound for a suffix rules out every choice
+//! of the next module in that suffix, not just one subtree.
 //!
 //! Most abyssal modules cannot be in the best set: one that others beat in everything that
-//! counts is never needed. What counts is the damage attributes, the price when there is a
-//! budget for the lot, and CPU and powergrid when the fit is short of them. So the proof first
+//! counts is never needed. What counts is damage, price (also to break ties), and CPU and
+//! powergrid when the fit is short of them. So the proof first
 //! leaves CPU and powergrid out, which leaves few modules to go through; when no set that is
 //! over on them beats the best one that fits, they did not matter and the proof stands. Only
 //! otherwise does it go again with them counted.
 
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
-use super::{Outcome, Problem, SLOT, State, evaluate, threads};
+use super::{
+    Candidate, Numbers, Outcome, Problem, SLOT, State, evaluate, replacements, rig_sets, threads,
+};
 use crate::fitting::{
-    data::{Slot, TypeId, attr},
-    engine::DamageBench,
+    data::{TypeId, attr},
+    engine::{DamageBench, Resource},
     fit::Module,
     solver::Progress,
 };
@@ -34,15 +35,35 @@ use crate::fitting::{
 /// set found unproven.
 const MAX_PROBES: usize = 3_000_000;
 
-/// How many modules or rigs deep the sets are that the threads share out among themselves.
-const SPLIT: usize = 2;
+/// Keep borderline branches when engine rounding or subtraction of spent ISK could
+/// otherwise underestimate what remains possible.
+const ROUNDING: f64 = 1e-9;
 
-/// A set as the proof walks them: positions in the order of candidates, never going back, then
-/// rig indices the same way, so each set comes up once.
-#[derive(Debug, Clone, Default)]
-struct Node {
-    picks: Vec<usize>,
-    rigs: Vec<usize>,
+/// The candidate indices of one family in descending order for each damage attribute.
+struct Family {
+    chains: Vec<(i32, Vec<usize>)>,
+}
+
+/// Damage modules do not change the CPU or powergrid costs of other items. Use each
+/// module's measured cost on this fit and the engine's *current* usage (including rig
+/// drawbacks) to rule out unaffordable additions before probing them.
+#[derive(Clone, Copy)]
+struct Room {
+    isk: f64,
+    cpu: Resource,
+    power: Resource,
+}
+
+impl Room {
+    fn allows(&self, candidate: &Candidate) -> bool {
+        let fits = |mut resource: Resource, cost: f64| {
+            resource.used += cost - ROUNDING * resource.used.abs();
+            !resource.is_over()
+        };
+        candidate.price.unwrap_or(0.0) <= self.isk
+            && fits(self.cpu, candidate.cpu)
+            && fits(self.power, candidate.power)
+    }
 }
 
 struct Proof<'a> {
@@ -50,19 +71,19 @@ struct Proof<'a> {
     /// Whether CPU and powergrid count; see the module's notes.
     fitting: bool,
     depth: usize,
-    rig_depth: usize,
     /// Candidate indices, the strongest alone first.
     order: Vec<usize>,
     /// Where each candidate is in `order`.
     place: Vec<usize>,
+    /// Preferred unique modules for each candidate, if it survived dominance filtering.
+    better: Vec<Option<Vec<usize>>>,
     /// For each attribute of each kind that moves the damage: its candidates, the best in that
     /// attribute first.
-    chains: Vec<Vec<usize>>,
+    families: Vec<Family>,
     /// Candidates of kinds whose attributes are not known, which a bound takes whole.
     loose: Vec<usize>,
     /// Where modules past the slots go on the bench.
     spare: usize,
-    best_score: AtomicU64,
     best: Mutex<Option<Outcome>>,
     probes: AtomicUsize,
     gave_up: AtomicBool,
@@ -82,85 +103,44 @@ pub(super) fn prove(
     bench: &DamageBench,
     problem: &Problem,
     progress: &Progress,
-    incumbent: f64,
+    incumbent: Option<&Outcome>,
 ) -> (Option<Outcome>, bool) {
-    let mut best = None;
-    let mut score = incumbent;
+    let mut better = None;
     for fitting in [false, true] {
-        let proof = Proof::new(problem, progress, score, fitting);
+        let start = better.as_ref().or(incumbent);
+        let proof = Proof::new(problem, progress, start, fitting);
         proof.run(bench);
         let stopped = proof.gave_up.load(Ordering::Relaxed) || progress.stopped();
         let blocked = proof.blocked.load(Ordering::Relaxed);
-        if let Some(found) = proof.best.into_inner().unwrap_or(None) {
-            score = found.score;
-            best = Some(found);
+        if let Some(found) = proof.best.into_inner().expect("damage proof")
+            && start.is_none_or(|old| found.best_first(old).is_lt())
+        {
+            better = Some(found);
         }
         if stopped {
-            return (best, false);
+            return (better, false);
         }
         if !blocked {
             break;
         }
     }
-    (best, true)
-}
-
-/// Which candidates a best set can need, going by `dims`, each the higher the better: not one
-/// that a market module of its kind matches or beats in all of them, since there are as many
-/// of those as slots, and not one that as many abyssal ones as there are slots do.
-pub(super) fn needed(
-    problem: &Problem,
-    slots: usize,
-    dims: &dyn Fn(usize) -> Vec<f64>,
-) -> Vec<bool> {
-    let candidates = &problem.candidates;
-    let all: Vec<Vec<f64>> = (0..candidates.len()).map(dims).collect();
-    (0..candidates.len())
-        .map(|i| {
-            let covers = |j: usize| {
-                j != i
-                    && candidates[j].family == candidates[i].family
-                    && all[j].len() == all[i].len()
-                    && all[j].iter().zip(&all[i]).all(|(a, b)| a >= b)
-                    && (all[j] != all[i] || j < i)
-            };
-            let mut abyssals = 0;
-            for j in (0..candidates.len()).filter(|&j| covers(j)) {
-                if candidates[j].offer.is_none() {
-                    return false;
-                }
-                abyssals += 1;
-            }
-            abyssals < slots
-        })
-        .collect()
+    (better, true)
 }
 
 impl<'a> Proof<'a> {
-    /// A proof over the candidates a best set can need. Without `fitting`, CPU and powergrid
-    /// neither count against a module nor rule a set out.
-    fn new(problem: &'a Problem, progress: &'a Progress, incumbent: f64, fitting: bool) -> Self {
+    /// Without `fitting`, CPU and powergrid neither count against a module nor rule a set out.
+    fn new(
+        problem: &'a Problem,
+        progress: &'a Progress,
+        incumbent: Option<&Outcome>,
+        fitting: bool,
+    ) -> Self {
         let candidates = &problem.candidates;
         let depth = problem.module_depth();
-        let budget = problem.max_total.is_some();
-        let keep = needed(problem, depth, &|c| {
-            let candidate = &candidates[c];
-            let mut dims: Vec<f64> = candidate
-                .merits
-                .iter()
-                .filter(|m| fitting || !is_fitting(m.0))
-                .map(|m| m.1)
-                .collect();
-            // A kind whose attributes are not known is kept whole.
-            if dims.is_empty() {
-                dims.push(c as f64);
-            }
-            if budget {
-                dims.push(-candidate.price.unwrap_or(0.0));
-            }
-            dims
-        });
-        let mut order: Vec<usize> = (0..candidates.len()).filter(|&c| keep[c]).collect();
+        let better = replacements(candidates, depth, fitting);
+        let mut order: Vec<usize> = (0..candidates.len())
+            .filter(|&c| better[c].is_some())
+            .collect();
         order.sort_by(|&a, &b| candidates[b].alone.total_cmp(&candidates[a].alone));
         let mut place = vec![usize::MAX; candidates.len()];
         for (at, &c) in order.iter().enumerate() {
@@ -169,7 +149,7 @@ impl<'a> Proof<'a> {
         let mut families: Vec<TypeId> = order.iter().map(|&c| candidates[c].family).collect();
         families.sort_unstable();
         families.dedup();
-        let mut chains = Vec::new();
+        let mut groups = Vec::new();
         let mut loose = Vec::new();
         for family in families {
             let members: Vec<usize> = order
@@ -187,6 +167,7 @@ impl<'a> Proof<'a> {
                 loose.extend(members);
                 continue;
             }
+            let mut chains = Vec::new();
             for a in attrs {
                 let merit = |c: usize| {
                     candidates[c]
@@ -197,25 +178,25 @@ impl<'a> Proof<'a> {
                 };
                 let mut chain = members.clone();
                 chain.sort_by(|&x, &y| merit(y).total_cmp(&merit(x)));
-                chains.push(chain);
+                chains.push((a, chain));
             }
+            groups.push(Family { chains });
         }
         Self {
             problem,
             fitting,
             depth,
-            rig_depth: problem.rig_depth(),
             order,
             place,
-            chains,
+            better,
+            families: groups,
             loose,
             spare: problem
                 .fit
                 .rack(SLOT)
                 .len()
                 .max(problem.positions.iter().max().map_or(0, |&p| p + 1)),
-            best_score: AtomicU64::new(incumbent.max(0.0).to_bits()),
-            best: Mutex::new(None),
+            best: Mutex::new(incumbent.cloned()),
             probes: AtomicUsize::new(0),
             gave_up: AtomicBool::new(false),
             blocked: AtomicBool::new(false),
@@ -223,32 +204,70 @@ impl<'a> Proof<'a> {
         }
     }
 
-    /// Go through every set, spread over a few threads.
+    /// One task covers a fixed rig set and a first pick. No pair list is built.
     fn run(&self, bench: &DamageBench) {
-        // The sets a couple of modules deep, each the root of what one thread goes through.
-        let mut tasks = Vec::new();
-        self.visit(&mut bench.clone(), &mut Node::default(), Some(&mut tasks));
-        let progress = self.progress;
-        progress.done.store(0, Ordering::Relaxed);
-        progress.total.store(tasks.len().max(1), Ordering::Relaxed);
+        let mut roots = Vec::new();
+        let mut probe = bench.clone();
+        for rigs in rig_sets(self.problem) {
+            if self.stopped() {
+                return;
+            }
+            let state = State {
+                picks: Vec::new(),
+                rigs,
+            };
+            let room = if state.rigs.is_empty() {
+                self.room(0.0, Numbers::of(&probe.probe(&[], &[])))
+            } else if let Some(room) = self.score(&mut probe, &state) {
+                room
+            } else {
+                continue;
+            };
+            if self.depth > 0 && self.can_improve(&mut probe, &state, 0, room) {
+                roots.push((state, room));
+            }
+        }
+        if roots.is_empty() || self.order.is_empty() {
+            return;
+        }
+        let workers = threads().min(self.order.len());
+        let choices = self.order.len();
+        let total = roots.len() * choices;
+        self.progress.done.store(0, Ordering::Relaxed);
+        self.progress.total.store(total, Ordering::Relaxed);
         let next = AtomicUsize::new(0);
-        let threads = threads();
         std::thread::scope(|scope| {
-            for _ in 0..threads {
+            for _ in 0..workers {
                 let mut bench = bench.clone();
-                let (tasks, next) = (&tasks, &next);
+                let (roots, next) = (&roots, &next);
                 scope.spawn(move || {
-                    while let Some(task) = tasks.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        self.visit(&mut bench, &mut task.clone(), None);
-                        progress.done.fetch_add(1, Ordering::Relaxed);
+                    while !self.stopped() {
+                        let task = next.fetch_add(1, Ordering::Relaxed);
+                        if task >= total {
+                            break;
+                        }
+                        let (root, room) = &roots[task / choices];
+                        let from = task % choices;
+                        // Workers claim first picks in order. At powers of two test
+                        // the whole remaining suffix for this rig set. A failed bound
+                        // lets every worker jump to the next rig set. Already claimed
+                        // work may finish, and a late worker must never rewind next.
+                        if from.is_power_of_two()
+                            && !self.can_improve(&mut bench, root, from, *room)
+                        {
+                            let end = task - from + choices;
+                            let old = next.fetch_max(end, Ordering::Relaxed);
+                            self.progress
+                                .done
+                                .fetch_add(end.saturating_sub(old), Ordering::Relaxed);
+                        } else {
+                            self.extend(&mut bench, &mut root.clone(), *room, from..from + 1);
+                        }
+                        self.progress.done.fetch_add(1, Ordering::Relaxed);
                     }
                 });
             }
         });
-    }
-
-    fn best_score(&self) -> f64 {
-        f64::from_bits(self.best_score.load(Ordering::Relaxed))
     }
 
     fn stopped(&self) -> bool {
@@ -264,156 +283,177 @@ impl<'a> Proof<'a> {
         }
     }
 
-    fn state(&self, node: &Node) -> State {
-        State {
-            picks: node.picks.iter().map(|&p| self.order[p]).collect(),
-            rigs: node.rigs.clone(),
+    fn room(&self, spent: f64, numbers: Numbers) -> Room {
+        let limit = |r| if self.fitting { r } else { Resource::default() };
+        Room {
+            isk: self
+                .problem
+                .max_total
+                .map_or(f64::INFINITY, |max| max - spent + ROUNDING * max.abs()),
+            cpu: limit(numbers.cpu),
+            power: limit(numbers.powergrid),
         }
     }
 
-    /// Score `node` and every set that grows out of it, unless a bound rules them out. With
-    /// `tasks`, sets [`SPLIT`] deep are left there for the threads instead.
-    fn visit(&self, bench: &mut DamageBench, node: &mut Node, mut tasks: Option<&mut Vec<Node>>) {
-        if self.stopped() {
-            return;
-        }
-        let size = node.picks.len() + node.rigs.len();
-        if size == SPLIT
-            && let Some(tasks) = tasks.as_deref_mut()
-        {
-            tasks.push(node.clone());
-            return;
-        }
-        let mut price = 0.0;
-        if size > 0 {
-            self.probed();
-            // A set that does not fit or costs too much is not helped by more on top.
-            let Ok(outcome) = evaluate(bench, self.problem, &self.state(node), !self.fitting)
-            else {
-                return;
-            };
-            price = outcome.price;
-            let numbers = &outcome.numbers;
-            if !numbers.cpu.is_over() && !numbers.powergrid.is_over() {
-                self.offer(outcome);
-            } else if outcome.score > self.best_score() * (1.0 + 1e-9) {
-                self.blocked.store(true, Ordering::Relaxed);
-                return;
-            }
-        }
-        // Rigs come after the modules, so a set with a rig takes no more modules.
-        let modules_left = if node.rigs.is_empty() {
-            self.depth - node.picks.len()
-        } else {
-            0
-        };
-        let rigs_left = self.rig_depth - node.rigs.len();
-        if modules_left + rigs_left == 0 {
-            return;
-        }
+    /// Score even partial sets: the slots left may be unaffordable. Failure rules out
+    /// descendants since adding a damage module cannot lower costs.
+    fn score(&self, bench: &mut DamageBench, state: &State) -> Option<Room> {
         self.probed();
-        let bound = self.bound(bench, node, modules_left, rigs_left, price);
-        if bound <= self.best_score() * (1.0 + 1e-9) {
-            return;
-        }
-        if modules_left > 0 {
-            let from = node.picks.last().copied().unwrap_or(0);
-            for p in from..self.order.len() {
-                // There is one of each abyssal module.
-                let abyssal = self.problem.candidates[self.order[p]].offer.is_some();
-                if abyssal && node.picks.last() == Some(&p) {
-                    continue;
-                }
-                node.picks.push(p);
-                self.visit(bench, node, tasks.as_deref_mut());
-                node.picks.pop();
+        let outcome = evaluate(bench, self.problem, state, !self.fitting).ok()?;
+        let room = self.room(outcome.price, outcome.numbers);
+        let mut best = self.best.lock().expect("damage proof");
+        if best.as_ref().is_none_or(|b| outcome.best_first(b).is_lt()) {
+            if outcome.numbers.cpu.is_over() || outcome.numbers.powergrid.is_over() {
+                self.blocked.store(true, Ordering::Relaxed);
+            } else {
+                *best = Some(outcome);
             }
         }
-        let from = node.rigs.last().copied().unwrap_or(0);
-        for r in from..self.problem.rigs.len() {
-            node.rigs.push(r);
-            self.visit(bench, node, tasks.as_deref_mut());
-            node.rigs.pop();
-        }
+        Some(room)
     }
 
-    /// Keep `outcome` when it beats the best so far.
-    fn offer(&self, outcome: Outcome) {
-        if outcome.score <= self.best_score() {
-            return;
-        }
-        let Ok(mut best) = self.best.lock() else {
-            return;
-        };
-        if outcome.score > self.best_score() {
-            self.best_score
-                .store(outcome.score.to_bits(), Ordering::Relaxed);
-            *best = Some(outcome);
-        }
+    /// If a preferred substitute was passed over, replacing c by it yields a set at
+    /// least as good. That branch is considered separately. This rule also tightens
+    /// the bound by excluding substitutes that can no longer be picked.
+    fn available(&self, state: &State, c: usize, from: usize) -> bool {
+        self.place[c] >= from
+            && self.better[c].as_ref().is_some_and(|better| {
+                better
+                    .iter()
+                    .all(|&b| self.place[b] >= from || state.picks.contains(&b))
+            })
     }
 
-    /// More than any set grown out of `node` can score: the engine's number for `node` with
-    /// the best that could go into its free slots stacked on top, attribute by attribute.
-    fn bound(
+    fn extend(
         &self,
         bench: &mut DamageBench,
-        node: &Node,
-        modules_left: usize,
-        rigs_left: usize,
-        price: f64,
-    ) -> f64 {
+        state: &mut State,
+        room: Room,
+        range: std::ops::Range<usize>,
+    ) {
+        let left = self.depth - state.picks.len();
+        let mut offset = 0usize;
+        for p in range {
+            if self.stopped() {
+                break;
+            }
+            let c = self.order[p];
+            if !room.allows(&self.problem.candidates[c]) || !self.available(state, c, p) {
+                continue;
+            }
+            // Recheck the whole remaining suffix at exponentially spaced positions.
+            // Strong candidates come first, so later suffixes often fail the bound.
+            // The common root bound was checked once before dispatching first picks.
+            if !state.picks.is_empty()
+                && (offset == 0 || offset.is_power_of_two())
+                && !self.can_improve(bench, state, p, room)
+            {
+                break;
+            }
+            offset += 1;
+            state.picks.push(c);
+            if let Some(remaining) = self.score(bench, state)
+                && left > 1
+            {
+                // Market types repeat. Each abyssal item can occur only once.
+                let from = p + usize::from(self.problem.candidates[c].offer.is_some());
+                self.extend(bench, state, remaining, from..self.order.len());
+            }
+            state.picks.pop();
+        }
+    }
+
+    fn can_improve(&self, bench: &mut DamageBench, state: &State, from: usize, room: Room) -> bool {
+        self.probed();
+        let slots = self.depth - state.picks.len();
         let problem = self.problem;
         let candidates = &problem.candidates;
-        let left = problem.max_total.map_or(f64::INFINITY, |max| max - price);
-        let from = node.picks.last().copied().unwrap_or(0);
-        // What a set grown from here can still take, and how many of it.
         let copies = |c: usize| {
-            let p = self.place[c];
-            let cost = candidates[c].price.unwrap_or(0.0);
-            if p < from || cost > left {
+            if !room.allows(&candidates[c]) || !self.available(state, c, from) {
                 0
             } else if candidates[c].offer.is_none() {
-                modules_left
+                slots
             } else {
-                usize::from(!node.picks.contains(&p))
+                1
             }
         };
-        let mut extra: Vec<usize> = Vec::new();
-        if modules_left > 0 {
-            for chain in &self.chains {
-                let items = chain.iter().map(|&c| Item {
-                    candidate: c,
-                    price: candidates[c].price.unwrap_or(0.0),
-                    copies: copies(c),
-                });
-                extra.extend(ranks(items, modules_left, left));
-            }
-            for &c in &self.loose {
-                extra.extend(std::iter::repeat_n(c, copies(c)));
+        let mut extra = Vec::new();
+        for family in &self.families {
+            let tops: Vec<_> = family
+                .chains
+                .iter()
+                .map(|(_, chain)| {
+                    let items = chain.iter().map(|&c| Item {
+                        candidate: c,
+                        price: candidates[c].price.unwrap_or(0.0),
+                        copies: copies(c),
+                    });
+                    ranks(items, slots, room.isk)
+                })
+                .collect();
+            for rank in 0..slots {
+                let sources: Vec<_> = family
+                    .chains
+                    .iter()
+                    .zip(&tops)
+                    .filter_map(|((a, _), top)| top.get(rank).map(|&c| (*a, c)))
+                    .collect();
+                if sources.is_empty() {
+                    break;
+                }
+                if let Some(module) = combined(candidates, &sources) {
+                    extra.push(module);
+                } else {
+                    extra.extend(sources.iter().map(|&(_, c)| candidates[c].module.clone()));
+                }
             }
         }
-        let placed: Vec<(Slot, usize, &Module)> = node
+        for &c in &self.loose {
+            extra.extend(std::iter::repeat_n(candidates[c].module.clone(), copies(c)));
+        }
+        let placed: Vec<_> = state
             .picks
             .iter()
             .zip(&problem.positions)
-            .map(|(&p, &at)| (SLOT, at, &candidates[self.order[p]].module))
+            .map(|(&c, &at)| (SLOT, at, &candidates[c].module))
             .chain(
                 extra
                     .iter()
                     .enumerate()
-                    .map(|(i, &c)| (SLOT, self.spare + i, &candidates[c].module)),
+                    .map(|(i, m)| (SLOT, self.spare + i, m)),
             )
             .collect();
-        let mut rigs: Vec<TypeId> = node.rigs.iter().map(|&r| problem.rigs[r].type_id).collect();
-        let rig_from = node.rigs.last().copied().unwrap_or(0);
-        for rig in &problem.rigs[rig_from.min(problem.rigs.len())..] {
-            if rigs_left > 0 && rig.price.unwrap_or(0.0) <= left {
-                rigs.extend(std::iter::repeat_n(rig.type_id, rigs_left));
-            }
-        }
-        let probe = bench.probe(&placed, &rigs);
-        super::Numbers::of(&probe).value(problem.goal)
+        let rigs: Vec<_> = state
+            .rigs
+            .iter()
+            .map(|&r| problem.rigs[r].type_id)
+            .collect();
+        let bound = Numbers::of(&bench.probe(&placed, &rigs)).value(problem.goal);
+        self.best
+            .lock()
+            .expect("damage proof")
+            .as_ref()
+            .is_none_or(|b| bound + ROUNDING * b.score.abs() >= b.score)
     }
+}
+
+/// A single optimistic module is much tighter than stacking every attribute's winner.
+/// Only transfer rolls between identical bases and mutaplasmids, so the engine cannot
+/// clamp a transferred value to a narrower range. Never fit this module as an answer.
+fn combined(candidates: &[Candidate], sources: &[(i32, usize)]) -> Option<Module> {
+    let &(_, first) = sources.first()?;
+    let mut module = candidates[first].module.clone();
+    for &(attr, c) in sources {
+        if c != first {
+            let target = module.mutation.as_mut()?;
+            let source = candidates[c].module.mutation.as_ref()?;
+            if (source.base, source.mutaplasmid) != (target.base, target.mutaplasmid) {
+                return None;
+            }
+            target.attrs.insert(attr, *source.attrs.get(&attr)?);
+        }
+    }
+    Some(module)
 }
 
 /// A candidate in one attribute's chain.

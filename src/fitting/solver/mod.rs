@@ -219,10 +219,6 @@ impl Facts {
     }
 }
 
-/// How many of the strongest variations of each faction, deadspace or
-/// officer group a search tries per module.
-const STRONGEST_PER_GROUP: usize = 3;
-
 /// A module going on at a rack position.
 pub type Placement = (Slot, usize, Module);
 
@@ -280,7 +276,7 @@ impl<'a> Setup<'a> {
         t2.or_else(meta).map_or(base, |t| t.id)
     }
 
-    /// The variations of `base` a search tries: one or a few per group
+    /// The variations of `base` a search tries: all members of each group
     /// the tiers switch on, each only once. A module none of those
     /// groups has comes at its usual variation, so switching on only
     /// Officer does not leave a kind of module out.
@@ -299,8 +295,7 @@ impl<'a> Setup<'a> {
             return found;
         }
         let variations = self.variations(base);
-        // The strongest few of a group: its weakest member is rarely the
-        // one worth fitting.
+        // Meta level alone says nothing about price, CPU or the best stacking mix.
         for group in SearchGroup::ALL.into_iter().filter(|&g| tiers.has(g)) {
             let mut members: Vec<&ItemType> = variations
                 .iter()
@@ -308,7 +303,7 @@ impl<'a> Setup<'a> {
                 .filter(|t| group.covers(t) && (group != SearchGroup::T1 || t.id == base))
                 .collect();
             members.sort_by(|a, b| b.meta_level.cmp(&a.meta_level).then(a.id.cmp(&b.id)));
-            for t in members.into_iter().take(STRONGEST_PER_GROUP) {
+            for t in members {
                 add(t.id);
             }
         }
