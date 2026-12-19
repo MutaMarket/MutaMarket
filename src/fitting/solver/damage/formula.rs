@@ -14,7 +14,7 @@
 
 use std::sync::{
     Mutex,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use std::time::{Duration, Instant};
@@ -37,6 +37,10 @@ fn deadline(now: Instant, overall: Option<Instant>) -> Instant {
     });
     now + allowance
 }
+
+/// Sets a walk goes through between two looks at the clock. Reading it for every set
+/// costs about as much as working the set out.
+const CLOCK_INTERVAL: u32 = 1 << 12;
 
 /// How far the formula may be off the engine's number, as a share of it, to be used.
 const TOLERANCE: f64 = 1e-9;
@@ -145,6 +149,8 @@ struct Model<'a> {
     penalties: [f64; CHAIN],
     best: AtomicU64,
     deadline: Instant,
+    /// Set by the first walk to see the deadline pass, so the others need no clock.
+    expired: AtomicBool,
     progress: &'a Progress,
 }
 
@@ -162,18 +168,20 @@ struct Walk {
     price: f64,
     cpu: f64,
     power: f64,
+    /// Sets gone through since the clock was last read.
+    ticks: u32,
     /// The best sets seen, as (product, places in `items`), the best last.
     kept: Vec<(f64, Vec<usize>)>,
 }
 
-/// A set better than `incumbent` when there is one, and whether the model search finished. None when
-/// the formula does not describe the problem, or the engine does not bear it out.
+/// A set better than `incumbent`, borne out by the engine. None when there is none, the
+/// formula does not describe the problem, or its time ran out first.
 pub(super) fn search(
     bench: &DamageBench,
     problem: &Problem,
     progress: &Progress,
     incumbent: f64,
-) -> Option<(Option<Outcome>, bool)> {
+) -> Option<Outcome> {
     let deadline = deadline(Instant::now(), progress.deadline);
     let candidates = &problem.candidates;
     let first = candidates.first()?;
@@ -249,7 +257,7 @@ pub(super) fn search(
     let mut bench = bench.clone();
     for rigs in rig_sets(problem) {
         if stopped() {
-            return Some((best, false));
+            return best;
         }
         let rig_types: Vec<TypeId> = rigs.iter().map(|&r| problem.rigs[r].type_id).collect();
         let bare = bench.probe(&[], &rig_types);
@@ -286,11 +294,12 @@ pub(super) fn search(
             penalties: std::array::from_fn(penalty),
             best: AtomicU64::new(0),
             deadline,
+            expired: AtomicBool::new(false),
             progress,
         };
         if model.calibrate(&mut bench, &rig_types).is_none() {
             // Keep any improvement already verified with earlier rig choices.
-            return (best.is_some() || stopped()).then_some((best, false));
+            return best;
         }
         // Nothing with these rigs beats the best so far unless its product gets past this.
         let floor = (score - model.base) / model.scale;
@@ -322,7 +331,7 @@ pub(super) fn search(
             }
         }
     }
-    Some((best, !stopped()))
+    best
 }
 
 impl Model<'_> {
@@ -497,8 +506,31 @@ impl Model<'_> {
         f64::from_bits(self.best.load(Ordering::Relaxed))
     }
 
+    /// Whether the search was called off or a walk saw the deadline pass. Reads no clock.
+    fn halted(&self) -> bool {
+        self.progress.cancelled() || self.expired.load(Ordering::Relaxed)
+    }
+
+    /// Whether the search is over, by the clock.
     fn stopped(&self) -> bool {
-        self.progress.cancelled() || Instant::now() >= self.deadline
+        if self.halted() {
+            return true;
+        }
+        let late = Instant::now() >= self.deadline;
+        if late {
+            self.expired.store(true, Ordering::Relaxed);
+        }
+        late
+    }
+
+    /// The same for the walk's inner loop, which reads the clock only now and then.
+    fn stopped_at(&self, walk: &mut Walk) -> bool {
+        walk.ticks += 1;
+        if walk.ticks >= CLOCK_INTERVAL {
+            walk.ticks = 0;
+            return self.stopped();
+        }
+        self.halted()
     }
 
     /// Go through every set, spread over a few threads; the best few by the formula.
@@ -628,7 +660,7 @@ impl Model<'_> {
     fn visit(&self, walk: &mut Walk, last: usize) {
         self.score(walk);
         let left = self.depth - walk.picks.len();
-        if left == 0 || self.stopped() {
+        if left == 0 || self.stopped_at(walk) {
             return;
         }
         let from = if self.items[last].unique {
@@ -656,7 +688,7 @@ impl Model<'_> {
             return;
         }
         for place in from..self.items.len() {
-            if self.stopped() {
+            if self.halted() {
                 break;
             }
             if self.push(walk, place) {

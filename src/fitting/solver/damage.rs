@@ -228,8 +228,6 @@ pub struct Problem {
     pub rigs: Vec<RigCandidate>,
     /// The most the modules may cost together, in ISK.
     pub max_total: Option<f64>,
-    /// Abyssal modules on contracts the search was given, before any were sorted out.
-    pub abyssals_seen: usize,
     /// What is fitted of damage modules and rigs and stays on.
     pub ambient: Vec<Ambient>,
     /// The CPU and powergrid the sets may use.
@@ -420,8 +418,6 @@ pub struct Found {
     /// Whether the first set is proven the best there is for the problem: every other set was
     /// scored or ruled out. False when that took too long.
     pub proven: bool,
-    /// Whether the stacking model supplied the winning set.
-    pub by_formula: bool,
 }
 
 impl Setup<'_> {
@@ -609,24 +605,6 @@ impl Setup<'_> {
         bases
     }
 
-    /// The abyssal result types of useful base modules.
-    pub fn damage_abyssals(&self, engine: &Engine, fit: &Fit, choices: &Choices) -> Vec<TypeId> {
-        let mutas = &self.catalog.mutaplasmids;
-        let mut types: Vec<TypeId> = self
-            .damage_abyssal_bases(engine, fit, choices)
-            .into_iter()
-            .flat_map(|base| {
-                mutas
-                    .for_base(base)
-                    .iter()
-                    .filter_map(move |&m| mutas.result(m, base))
-            })
-            .collect();
-        types.sort_unstable();
-        types.dedup();
-        types
-    }
-
     /// The search for the choices on `fit`, with the abyssal modules `listings` offers. Its
     /// candidates are empty when no damage module does anything for the fit.
     pub fn damage_problem(
@@ -647,7 +625,6 @@ impl Setup<'_> {
             candidates: Vec::new(),
             rigs: Vec::new(),
             max_total: choices.budget.total.map(|t| t as f64),
-            abyssals_seen: listings.len(),
             ambient: Vec::new(),
             limits: choices.limits,
         };
@@ -1005,18 +982,15 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
 
     all.sort_by(Outcome::best_first);
     let mut proven = exhaustive && !progress.stopped();
-    let mut by_formula = false;
     if !proven && !progress.stopped() {
         let score = all.first().map_or(0.0, |o| o.score);
-        if let Some((Some(found), _)) = formula::search(&bench, problem, progress, score) {
+        if let Some(found) = formula::search(&bench, problem, progress, score) {
             all.insert(0, found);
-            by_formula = true;
         }
         if !progress.stopped() {
             let (better, done) = exact::prove(&bench, problem, progress, all.first());
             if let Some(found) = better {
                 all.insert(0, found);
-                by_formula = false;
             }
             proven = done;
         }
@@ -1058,19 +1032,7 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
         outcomes,
         rejected,
         proven,
-        by_formula,
     }
-}
-
-/// The best improvement found by the stacking model and whether its walk finished.
-/// Completion here applies to the model alone. Use [`optimise`] for an engine proof.
-pub fn prove_by_formula(
-    engine: &Engine,
-    problem: &Problem,
-    incumbent: f64,
-) -> Option<(Option<Outcome>, bool)> {
-    let bench = engine.damage_bench(&problem.fit)?.limited(problem.limits);
-    formula::search(&bench, problem, &Progress::default(), incumbent)
 }
 
 /// The set of these candidates and rigs, by index, scored on a bench of the problem's fit; None
