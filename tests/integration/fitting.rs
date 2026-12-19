@@ -844,9 +844,9 @@ async fn the_solver_fills_the_damage_slots_from_the_market() {
     assert_close(&body["before"]["dps"], 2_326.628_811_569_781);
     assert_close(&body["before"]["volley"], 5_242.055_825_471_531);
     // Gyrostabilizers and, for the Hobgoblins, drone damage amplifiers,
-    // at the three strongest of each kind of variation, and the two
+    // including six faction weapon upgrades that also boost drones, plus the two
     // projectile rigs at T1 and T2.
-    assert_eq!(body["candidates"], 24);
+    assert_eq!(body["candidates"], 34);
     assert_eq!(body["abyssals_seen"], 0);
     assert_eq!(body["proven"], true);
     assert_eq!(
@@ -1043,6 +1043,114 @@ async fn a_set_that_cannot_take_another_rig_stays_in_the_running() {
 }
 
 #[tokio::test]
+async fn the_only_affordable_officer_can_be_below_the_top_three_meta_levels() {
+    const MIZURO: i64 = 14536;
+    let (pool, _db) = crate::common::db::fresh().await;
+    sqlx::query("insert into regions (id, name) values ($1, 'The Forge')")
+        .bind(REGION)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into market_histories
+            (type_id, region_id, date, average, highest, lowest, order_count, volume)
+         values ($1, $2, current_date, 100, 100, 100, 1, 1)",
+    )
+    .bind(MIZURO)
+    .bind(REGION)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = router(pool).await;
+    let fit = simulate(&app, VARGUR).await["fit"].clone();
+    let (status, body) = post(
+        &app,
+        "/api/fitting/solve",
+        json!({"fit": fit, "tiers": ["officer"], "budget": {"total": 400}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["proven"], true);
+    assert_eq!(body["candidates"], 1);
+    assert_eq!(pick_types(&body["outcomes"][0]["modules"]), [MIZURO; 4]);
+    assert_eq!(body["outcomes"][0]["price"], 400.0);
+}
+
+#[tokio::test]
+async fn a_winning_roll_beyond_the_first_ten_thousand_contracts_is_included() {
+    const CHEAPER: i64 = 10_000;
+    let (pool, _db) = crate::common::db::fresh().await;
+    seed_module(&pool, LISTED_MODULE).await;
+    seed_contract(&pool, CONTRACT, LISTED_MODULE, LISTED_PRICE, 0).await;
+    // Identical inexpensive rolls occupy a whole attribute batch. Only the last,
+    // most expensive contract has the damage bonus from BEST_ROLL.
+    sqlx::query(
+        "insert into contracts
+             (id, region_id, issuer_id, type, price, unified_price,
+              abyssal_modules_count, non_abyssal_modules_count)
+         select $1::bigint + i, $2, $3, 'item_exchange', 1, 1, 1, 0
+         from generate_series(1, $4::bigint) i",
+    )
+    .bind(CONTRACT)
+    .bind(REGION)
+    .bind(SELLER)
+    .bind(CHEAPER)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into modules (id, type_id, source_type_id, mutaplasmid_id, latest_contract_id)
+         select $1::bigint + i, $2, $3, $4, $5::bigint + i from generate_series(1, $6::bigint) i",
+    )
+    .bind(LISTED_MODULE)
+    .bind(ABYSSAL_GYROSTABILIZER)
+    .bind(GYROSTABILIZER_II)
+    .bind(UNSTABLE_GYROSTABILIZER_MUTAPLASMID)
+    .bind(CONTRACT)
+    .bind(CHEAPER)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = router(pool).await;
+    let fit = simulate(&app, VARGUR).await["fit"].clone();
+    let (status, body) = post(
+        &app,
+        "/api/fitting/solve",
+        json!({
+            "fit": fit,
+            "abyssals": {"contracts": true},
+            "budget": {"each": LISTED_PRICE as u64}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["abyssals_seen"], CHEAPER + 1);
+    assert_eq!(body["candidates"], 5);
+    assert_eq!(body["proven"], true);
+    let winner = &body["outcomes"][0];
+    assert_eq!(winner["price"], LISTED_PRICE + 3.0);
+    assert_eq!(winner["modules"][3]["module_id"], LISTED_MODULE);
+
+    // A lower total than the per-item cap excludes the expensive roll before
+    // loading attributes, but the count includes it.
+    let (status, body) = post(
+        &app,
+        "/api/fitting/solve",
+        json!({
+            "fit": fit,
+            "abyssals": {"contracts": true},
+            "budget": {"each": LISTED_PRICE as u64, "total": 4}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["abyssals_seen"], CHEAPER + 1);
+    assert_eq!(body["candidates"], 4);
+    assert_eq!(body["proven"], true);
+    assert_eq!(body["outcomes"][0]["price"], 4.0);
+}
+
+#[tokio::test]
 async fn the_solver_fits_abyssal_modules_off_contracts() {
     let (pool, _db) = crate::common::db::fresh().await;
     seed_module(&pool, LISTED_MODULE).await;
@@ -1127,6 +1235,18 @@ async fn the_solver_fits_abyssal_modules_off_contracts() {
     // It does more than the four Gyrostabilizer IIs alone.
     let plain = solve(json!({})).await;
     assert!(best["dps"].as_f64() > plain["outcomes"][0]["dps"].as_f64());
+
+    // Make another slot free, leaving the listed item in place. It cannot be reused.
+    let mut again = best["fit"].clone();
+    again["low"][0] = Value::Null;
+    let reused = solve(json!({
+        "fit": again, "refit": false, "abyssals": { "contracts": true }
+    }))
+    .await;
+    assert_eq!(
+        pick_types(&reused["outcomes"][0]["modules"]),
+        [GYROSTABILIZER_II]
+    );
 
     // Told to leave the module out, say because its contract is gone,
     // the search does.
@@ -1301,6 +1421,9 @@ async fn own_modules_can_cost_their_estimate() {
         .execute(&pool)
         .await
         .expect("seed estimate");
+    // The pilot's own contract must neither count twice nor reappear at its
+    // cheaper contract price when the estimate is above the budget.
+    seed_contract(&pool, CONTRACT, OWNED_MODULE, LISTED_PRICE, 0).await;
     let app = router(pool).await;
     let fit = simulate(&app, VARGUR).await["fit"].clone();
     let solve = |budget: Value| {
@@ -1311,7 +1434,7 @@ async fn own_modules_can_cost_their_estimate() {
                 .json(Some(json!({
                     "fit": fit,
                     "tiers": ["t2"],
-                    "abyssals": { "owned": true, "owned_at_estimate": true },
+                    "abyssals": { "owned": true, "owned_at_estimate": true, "contracts": true },
                     "budget": budget,
                 })))
                 .send(&app)
@@ -1321,6 +1444,7 @@ async fn own_modules_can_cost_their_estimate() {
     };
 
     let body = solve(json!({})).await;
+    assert_eq!(body["abyssals_seen"], 1);
     let best = &body["outcomes"][0];
     assert_eq!(
         best["modules"][3],
@@ -1336,7 +1460,7 @@ async fn own_modules_can_cost_their_estimate() {
     assert_eq!(best["price"], ESTIMATE);
 
     // Priced, the module is held to the budget like one bought.
-    let body = solve(json!({ "each": 2_000_000_000_u64 })).await;
+    let body = solve(json!({ "each": 2_000_000_000_u64, "total": 3_000_000_000_u64 })).await;
     assert_eq!(body["abyssals_seen"], 1);
     assert_eq!(body["candidates"], 0);
 }

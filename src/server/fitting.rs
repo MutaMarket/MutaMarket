@@ -14,7 +14,7 @@
 //!
 //! The fit lives in the page; the server keeps nothing between requests.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -49,16 +49,15 @@ const TYPE_SEARCH_LIMIT: usize = 30;
 const TYPE_SEARCH_MIN_LENGTH: usize = 2;
 
 /// How long a search may look before it answers with the best set it
-/// has. The staged search is done in well under a second; the rest is
-/// for proving its best set the best there is.
+/// has. The stages and the proof share this deadline.
 const SOLVE_TIME: Duration = Duration::from_secs(20);
 
 /// Sets a search answers with.
 const SOLVE_OUTCOMES: usize = 8;
 
-/// The most abyssal modules a search tries, the cheapest first. Each is
-/// probed on the fit once before the search starts.
-const MAX_LISTINGS: i64 = 10_000;
+/// Fetch rolled attributes in batches to bound the size of each query. A price-ordered
+/// cutoff would silently lose expensive winners before the solver sees them.
+const ATTRIBUTE_BATCH: usize = 10_000;
 
 /// How many modules a search can be told to leave out. More than anyone
 /// dismisses by hand, and it keeps the query's array small.
@@ -457,8 +456,8 @@ struct Wanted {
     facts: Facts,
     /// The market types it may try, for their prices.
     market: Vec<i64>,
-    /// The abyssal types worth looking for.
-    abyssal: Vec<i64>,
+    /// The base types of useful abyssal modules.
+    bases: Vec<i64>,
 }
 
 /// `POST /api/fitting/solve`
@@ -524,10 +523,11 @@ pub async fn solve(
             }
         }
     }
-    let listings = match listings(&state.pool, &wanted.abyssal, &sources, viewer).await {
-        Ok(listings) => listings,
-        Err(error) => return database_error(error),
-    };
+    let listings =
+        match listings(&state.pool, &wanted.bases, &sources, viewer, choices.budget).await {
+            Ok(listings) => listings,
+            Err(error) => return database_error(error),
+        };
 
     let facts = wanted.facts;
     let response = tokio::task::spawn_blocking(move || {
@@ -556,9 +556,9 @@ fn wanted(simulator: &Simulator, fit: &Fit, choices: &Choices) -> Option<Wanted>
         .into_iter()
         .map(i64::from)
         .collect();
-    let abyssal = if choices.abyssals {
+    let bases = if choices.abyssals {
         setup
-            .damage_abyssals(&simulator.engine, fit, choices)
+            .damage_abyssal_bases(&simulator.engine, fit, choices)
             .into_iter()
             .map(i64::from)
             .collect()
@@ -568,7 +568,7 @@ fn wanted(simulator: &Simulator, fit: &Fit, choices: &Choices) -> Option<Wanted>
     Some(Wanted {
         facts,
         market,
-        abyssal,
+        bases,
     })
 }
 
@@ -579,11 +579,11 @@ fn search(
     facts: &Facts,
     choices: &Choices,
     prices: &Prices,
-    listings: &[Listing],
+    listings: &Listings,
 ) -> Option<SolveResponse> {
     let catalog = &simulator.catalog;
     let setup = solver::Setup::new(catalog, facts);
-    let problem = setup.damage_problem(&simulator.engine, fit, choices, prices, listings);
+    let problem = setup.damage_problem(&simulator.engine, fit, choices, prices, &listings.items);
     let before = Numbers::now(&simulator.engine, fit);
     let found = if problem.is_empty() {
         damage::Found::default()
@@ -657,7 +657,7 @@ fn search(
             budget: found.rejected.budget,
         },
         candidates: problem.candidates.len() + problem.rigs.len(),
-        abyssals_seen: problem.abyssals_seen,
+        abyssals_seen: listings.seen,
     })
 }
 
@@ -676,111 +676,120 @@ async fn market_prices(pool: &PgPool, type_ids: &[i64]) -> sqlx::Result<Prices> 
         .collect())
 }
 
-/// One abyssal module row: id, source type, mutaplasmid, and for one on
-/// a contract the contract and what it asks.
-type ModuleRow = (i64, i64, i64, Option<i64>, Option<f64>);
+/// Keep the count before budget filtering, even if no offer is affordable.
+#[derive(Default)]
+struct Listings {
+    seen: usize,
+    items: Vec<Listing>,
+}
 
-/// The abyssal modules of these types a search may fit: the user's own
-/// first, which cost nothing, then the ones for sale, cheapest first.
-///
-/// For sale means alone on an item-exchange contract that asks for
-/// nothing but ISK, so the contract's price is the module's.
+/// The outer join supplies a count with no item when every offer was filtered.
+#[derive(sqlx::FromRow)]
+struct OfferRow {
+    seen: i64,
+    id: Option<i64>,
+    base: Option<i64>,
+    mutaplasmid: Option<i64>,
+    contract: Option<i64>,
+    price: Option<f64>,
+}
+
+/// Count distinct eligible items before applying the budget. The user's own copy
+/// takes precedence over a contract for the same item, even if its estimate is
+/// above the budget. Only affordable items need their rolled attributes fetched.
 async fn listings(
     pool: &PgPool,
-    type_ids: &[i64],
+    bases: &[i64],
     sources: &AbyssalsRequest,
     viewer: Option<i64>,
-) -> sqlx::Result<Vec<Listing>> {
-    if type_ids.is_empty() {
-        return Ok(Vec::new());
+    budget: Budget,
+) -> sqlx::Result<Listings> {
+    if bases.is_empty() {
+        return Ok(Listings::default());
     }
     let ignored = &sources.ignored[..sources.ignored.len().min(MAX_IGNORED)];
-    let mut rows: Vec<ModuleRow> = Vec::new();
-    if let (true, Some(user_id)) = (sources.owned, viewer) {
-        rows.extend(
-            sqlx::query_as::<_, ModuleRow>(
-                "select distinct m.id, m.source_type_id, m.mutaplasmid_id,
-                        null::bigint, case when $9 then m.estimated_value end
-                 from modules m
-                 join assets a on a.item_id = m.id
-                 join characters ch on ch.id = a.character_id
-                 where ch.user_id = $1 and m.type_id = any($2)
-                   and m.source_type_id is not null and m.mutaplasmid_id is not null
-                   and m.id <> all($4)
-                   and ($5 or a.location_flag not like $6)
-                   and ($7 or a.location_flag <> $8)
-                 order by m.id
-                 limit $3",
-            )
-            .bind(user_id)
-            .bind(type_ids)
-            .bind(MAX_LISTINGS)
-            .bind(ignored)
-            .bind(sources.owned_fitted)
-            .bind(FITTED_FLAG_PATTERN)
-            .bind(sources.owned_asset_safety)
-            .bind(ASSET_SAFETY_FLAG)
-            .bind(sources.owned_at_estimate)
-            .fetch_all(pool)
-            .await?,
-        );
-    }
-    if sources.contracts {
-        rows.extend(
-            sqlx::query_as::<_, ModuleRow>(
-                "select m.id, m.source_type_id, m.mutaplasmid_id, c.id, m.latest_contract_price
-                 from modules m
-                 join contracts c on c.id = m.latest_contract_id
-                 where m.type_id = any($1)
-                   and m.source_type_id is not null and m.mutaplasmid_id is not null
-                   and m.latest_contract_price > 0
-                   and c.type = 'item_exchange'
-                   and c.abyssal_modules_count = 1 and c.non_abyssal_modules_count = 0
-                   and c.plex_count = 0 and not c.asking_for_items
-                   and m.id <> all($3)
-                 order by m.latest_contract_price, m.id
-                 limit $2",
-            )
-            .bind(type_ids)
-            .bind(MAX_LISTINGS)
-            .bind(ignored)
-            .fetch_all(pool)
-            .await?,
-        );
-    }
-    // An own module that is also up on a contract stays the user's.
-    let mut seen = HashSet::new();
-    rows.retain(|row| seen.insert(row.0));
-
-    let ids: Vec<i64> = rows.iter().map(|row| row.0).collect();
-    let rolled: Vec<(i64, i64, f64)> = sqlx::query_as(
-        "select module_id, attribute_id, value from mutated_attributes
-         where module_id = any($1) and not is_virtual
-         order by module_id, attribute_id",
+    let ceiling = budget
+        .each
+        .into_iter()
+        .chain(budget.total)
+        .min()
+        .map(|n| n as f64);
+    let rows = sqlx::query_as::<_, OfferRow>(
+        "with owned as (
+            select distinct m.id, m.source_type_id as base, m.mutaplasmid_id as mutaplasmid,
+                   null::bigint as contract, case when $8 then m.estimated_value end as price
+            from modules m
+            join assets a on a.item_id = m.id
+            join characters ch on ch.id = a.character_id
+            where ch.user_id = $1 and m.source_type_id = any($2)
+              and m.mutaplasmid_id is not null and m.id <> all($3)
+              and ($4 or a.location_flag not like $5)
+              and ($6 or a.location_flag <> $7)
+         ), offers as (
+            select * from owned
+            union all
+            select m.id, m.source_type_id, m.mutaplasmid_id, c.id, m.latest_contract_price
+            from modules m
+            join contracts c on c.id = m.latest_contract_id
+            where $9 and m.source_type_id = any($2)
+              and m.mutaplasmid_id is not null and m.latest_contract_price > 0
+              and c.type = 'item_exchange'
+              and c.abyssal_modules_count = 1 and c.non_abyssal_modules_count = 0
+              and c.plex_count = 0 and not c.asking_for_items
+              and m.id <> all($3)
+              and not exists (select 1 from owned where owned.id = m.id)
+         )
+         select totals.seen, o.*
+         from (select count(*) as seen from offers) totals
+         left join offers o on $10::double precision is null or coalesce(o.price, 0) <= $10
+         order by o.contract is not null, case when o.contract is not null then o.price end, o.id",
     )
-    .bind(&ids)
+    .bind(viewer.filter(|_| sources.owned))
+    .bind(bases)
+    .bind(ignored)
+    .bind(sources.owned_fitted)
+    .bind(FITTED_FLAG_PATTERN)
+    .bind(sources.owned_asset_safety)
+    .bind(ASSET_SAFETY_FLAG)
+    .bind(sources.owned_at_estimate)
+    .bind(sources.contracts)
+    .bind(ceiling)
     .fetch_all(pool)
     .await?;
+    let seen = rows.first().map_or(0, |row| row.seen as usize);
+    let ids: Vec<_> = rows.iter().filter_map(|row| row.id).collect();
     let mut attrs: HashMap<i64, Vec<(i32, f64)>> = HashMap::new();
-    for (module_id, attribute_id, value) in rolled {
-        if let Ok(attribute_id) = i32::try_from(attribute_id) {
-            attrs
-                .entry(module_id)
-                .or_default()
-                .push((attribute_id, value));
+    for batch in ids.chunks(ATTRIBUTE_BATCH) {
+        let rolled: Vec<(i64, i64, f64)> = sqlx::query_as(
+            "select module_id, attribute_id, value from mutated_attributes
+             where module_id = any($1) and not is_virtual
+             order by module_id, attribute_id",
+        )
+        .bind(batch)
+        .fetch_all(pool)
+        .await?;
+        for (module_id, attribute_id, value) in rolled {
+            if let Ok(attribute_id) = i32::try_from(attribute_id) {
+                attrs
+                    .entry(module_id)
+                    .or_default()
+                    .push((attribute_id, value));
+            }
         }
     }
-    Ok(rows
+    let items = rows
         .into_iter()
-        .filter_map(|(item_id, base, mutaplasmid, contract, price)| {
+        .filter_map(|row| {
+            let item_id = row.id?;
             Some(Listing {
                 item_id,
-                base: TypeId::try_from(base).ok()?,
-                mutaplasmid: TypeId::try_from(mutaplasmid).ok()?,
+                base: TypeId::try_from(row.base?).ok()?,
+                mutaplasmid: TypeId::try_from(row.mutaplasmid?).ok()?,
                 attrs: attrs.remove(&item_id).unwrap_or_default(),
-                contract,
-                price: price.unwrap_or(0.0),
+                contract: row.contract,
+                price: row.price.unwrap_or(0.0),
             })
         })
-        .collect())
+        .collect();
+    Ok(Listings { seen, items })
 }

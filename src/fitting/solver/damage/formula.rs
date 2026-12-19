@@ -1,4 +1,5 @@
-//! The proof by formula, for when going through every set with the engine takes too long.
+//! A fast way to find an incumbent for the engine proof. A fit to a sample cannot
+//! certify unsampled sets, even if the engine agrees on the winner.
 //!
 //! A damage module's attributes each go into a chain of bonuses with the game's stacking
 //! penalty, and the fit's damage is a constant plus a constant times those chains' products.
@@ -13,10 +14,12 @@
 
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 
-use super::{Numbers, Outcome, Problem, SLOT, State, evaluate, exact, threads};
+use std::time::{Duration, Instant};
+
+use super::{Numbers, Outcome, Problem, SLOT, State, evaluate, rig_sets, threads};
 use crate::fitting::{
     data::{Slot, TypeId, attr},
     engine::DamageBench,
@@ -24,8 +27,16 @@ use crate::fitting::{
     solver::Progress,
 };
 
-/// Sets the formula goes through before the proof is given up.
-const MAX_NODES: u64 = 20_000_000_000;
+/// A single allowance across all rig choices. Leave at least half the remaining
+/// time for the engine when the stages have already used most of the deadline.
+const FORMULA_TIME: Duration = Duration::from_secs(2);
+
+fn deadline(now: Instant, overall: Option<Instant>) -> Instant {
+    let allowance = overall.map_or(FORMULA_TIME, |end| {
+        FORMULA_TIME.min(end.saturating_duration_since(now) / 2)
+    });
+    now + allowance
+}
 
 /// How far the formula may be off the engine's number, as a share of it, to be used.
 const TOLERANCE: f64 = 1e-9;
@@ -133,8 +144,7 @@ struct Model<'a> {
     by_strength: Vec<Vec<usize>>,
     penalties: [f64; CHAIN],
     best: AtomicU64,
-    nodes: AtomicU64,
-    gave_up: AtomicBool,
+    deadline: Instant,
     progress: &'a Progress,
 }
 
@@ -152,19 +162,19 @@ struct Walk {
     price: f64,
     cpu: f64,
     power: f64,
-    nodes: u64,
     /// The best sets seen, as (product, places in `items`), the best last.
     kept: Vec<(f64, Vec<usize>)>,
 }
 
-/// A set better than `incumbent` when there is one, and whether the best is proven. None when
+/// A set better than `incumbent` when there is one, and whether the model search finished. None when
 /// the formula does not describe the problem, or the engine does not bear it out.
-pub(super) fn prove(
+pub(super) fn search(
     bench: &DamageBench,
     problem: &Problem,
     progress: &Progress,
     incumbent: f64,
 ) -> Option<(Option<Outcome>, bool)> {
+    let deadline = deadline(Instant::now(), progress.deadline);
     let candidates = &problem.candidates;
     let first = candidates.first()?;
     let depth = problem.module_depth();
@@ -176,6 +186,12 @@ pub(super) fn prove(
         .iter()
         .map(|v| v.0)
         .filter(|&a| a != attr::CPU && a != attr::POWER)
+        // Secondary bonuses can be absent on all variants in the selected tiers.
+        .filter(|&a| {
+            candidates
+                .iter()
+                .any(|c| c.values.iter().any(|v| v.0 == a && v.1 != 0.0))
+        })
         .collect();
     if attrs.is_empty() || attrs.len() > 3 {
         return None;
@@ -186,18 +202,17 @@ pub(super) fn prove(
             .find(|v| v.0 == a && v.1 != 0.0)
             .map(|v| multiplier(v.1))
     };
-    // No set needs a candidate that others beat in everything, the price with a budget.
-    let budget = problem.max_total.is_some();
-    let keep = exact::needed(problem, depth, &|c| {
-        let mut dims: Vec<f64> = candidates[c].merits.iter().map(|m| m.1).collect();
-        if budget {
-            dims.push(-candidates[c].price.unwrap_or(0.0));
-        }
-        dims
-    });
+    // A single product cannot describe mixed turret and drone damage. Some faction
+    // variants add a drone bonus that their ordinary counterparts do not have.
+    if attrs.contains(&attr::DRONE_DAMAGE_BONUS)
+        && candidates
+            .iter()
+            .any(|c| value(&c.values, attr::DRONE_DAMAGE_BONUS).is_none())
+    {
+        return None;
+    }
     let items = |order: &dyn Fn(&Item) -> f64| -> Option<Vec<Item>> {
         let mut items: Vec<Item> = (0..candidates.len())
-            .filter(|&c| keep[c])
             .map(|c| {
                 let candidate = &candidates[c];
                 Some(Item {
@@ -230,10 +245,10 @@ pub(super) fn prove(
 
     let mut best: Option<Outcome> = None;
     let mut score = incumbent;
-    let mut proven = true;
+    let stopped = || progress.cancelled() || Instant::now() >= deadline;
     let mut bench = bench.clone();
     for rigs in rig_sets(problem) {
-        if progress.stopped() {
+        if stopped() {
             return Some((best, false));
         }
         let rig_types: Vec<TypeId> = rigs.iter().map(|&r| problem.rigs[r].type_id).collect();
@@ -270,11 +285,13 @@ pub(super) fn prove(
             by_strength: Vec::new(),
             penalties: std::array::from_fn(penalty),
             best: AtomicU64::new(0),
-            nodes: AtomicU64::new(0),
-            gave_up: AtomicBool::new(false),
+            deadline,
             progress,
         };
-        model.calibrate(&mut bench, &rig_types)?;
+        if model.calibrate(&mut bench, &rig_types).is_none() {
+            // Keep any improvement already verified with earlier rig choices.
+            return (best.is_some() || stopped()).then_some((best, false));
+        }
         // Nothing with these rigs beats the best so far unless its product gets past this.
         let floor = (score - model.base) / model.scale;
         model.best = AtomicU64::new(floor.max(0.0).to_bits());
@@ -290,7 +307,6 @@ pub(super) fn prove(
             })
             .collect();
         let kept = model.search();
-        proven &= !model.gave_up.load(Ordering::Relaxed);
         // The engine has the last word on what the formula found.
         for (_, picks) in kept.into_iter().rev() {
             let state = State {
@@ -306,26 +322,7 @@ pub(super) fn prove(
             }
         }
     }
-    Some((best, proven && !progress.stopped()))
-}
-
-/// Every choice of rigs for the free rig slots, none included, each once.
-fn rig_sets(problem: &Problem) -> Vec<Vec<usize>> {
-    let mut all = vec![Vec::new()];
-    let mut grow: Vec<Vec<usize>> = vec![Vec::new()];
-    for _ in 0..problem.rig_depth() {
-        let mut next = Vec::new();
-        for set in &grow {
-            for r in set.last().copied().unwrap_or(0)..problem.rigs.len() {
-                let mut bigger = set.clone();
-                bigger.push(r);
-                next.push(bigger);
-            }
-        }
-        all.extend(next.iter().cloned());
-        grow = next;
-    }
-    all
+    Some((best, !stopped()))
 }
 
 impl Model<'_> {
@@ -366,6 +363,9 @@ impl Model<'_> {
         samples.push((0..n.min(self.depth)).collect());
         let mut seen: Vec<(Vec<Vec<f64>>, f64)> = Vec::new();
         for set in &samples {
+            if self.stopped() {
+                return None;
+            }
             let placed: Vec<(Slot, usize, &Module)> = set
                 .iter()
                 .zip(&problem.positions)
@@ -498,30 +498,23 @@ impl Model<'_> {
     }
 
     fn stopped(&self) -> bool {
-        self.gave_up.load(Ordering::Relaxed) || self.progress.stopped()
+        self.progress.cancelled() || Instant::now() >= self.deadline
     }
 
     /// Go through every set, spread over a few threads; the best few by the formula.
     fn search(&self) -> Vec<(f64, Vec<usize>)> {
-        // A thread takes the sets that start with one pair of candidates at a time.
+        // A worker takes a first pick and visits its whole subtree. Splitting at pairs
+        // materialised O(n²) tasks even when the first bound ruled them all out.
         let n = self.items.len();
-        let mut tasks: Vec<(usize, Option<usize>)> = Vec::new();
-        for a in 0..n {
-            tasks.push((a, None));
-            if self.depth > 1 {
-                let from = if self.items[a].unique { a + 1 } else { a };
-                tasks.extend((from..n).map(|b| (a, Some(b))));
-            }
-        }
         let progress = self.progress;
         progress.done.store(0, Ordering::Relaxed);
-        progress.total.store(tasks.len().max(1), Ordering::Relaxed);
+        progress.total.store(n.max(1), Ordering::Relaxed);
         let next = std::sync::atomic::AtomicUsize::new(0);
         let kept: Mutex<Vec<(f64, Vec<usize>)>> = Mutex::new(Vec::new());
-        let threads = threads();
+        let threads = threads().min(n);
         std::thread::scope(|scope| {
             for _ in 0..threads {
-                let (tasks, next, kept) = (&tasks, &next, &kept);
+                let (next, kept) = (&next, &kept);
                 scope.spawn(move || {
                     let mut chains = self.ambient.clone();
                     for chain in &mut chains {
@@ -532,26 +525,17 @@ impl Model<'_> {
                         chains,
                         ..Walk::default()
                     };
-                    while let Some(&(a, b)) = tasks.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        if self.stopped() {
+                    loop {
+                        let a = next.fetch_add(1, Ordering::Relaxed);
+                        if a >= n || self.stopped() {
                             break;
                         }
                         if self.push(&mut walk, a) {
-                            match b {
-                                // The set of one, by itself.
-                                None => self.score(&mut walk),
-                                Some(b) => {
-                                    if self.push(&mut walk, b) {
-                                        self.visit(&mut walk, b);
-                                        self.pop(&mut walk);
-                                    }
-                                }
-                            }
+                            self.visit(&mut walk, a);
                             self.pop(&mut walk);
                         }
                         progress.done.fetch_add(1, Ordering::Relaxed);
                     }
-                    self.nodes.fetch_add(walk.nodes, Ordering::Relaxed);
                     if let Ok(mut kept) = kept.lock() {
                         kept.extend(walk.kept);
                     }
@@ -628,13 +612,6 @@ impl Model<'_> {
 
     /// Work out the set and keep it when it beats the best so far.
     fn score(&self, walk: &mut Walk) {
-        walk.nodes += 1;
-        if walk.nodes >= 1 << 20 {
-            if self.nodes.fetch_add(walk.nodes, Ordering::Relaxed) > MAX_NODES {
-                self.gave_up.store(true, Ordering::Relaxed);
-            }
-            walk.nodes = 0;
-        }
         let product = self.product_with(walk, &[], 0);
         if product > self.best() {
             self.best.fetch_max(product.to_bits(), Ordering::Relaxed);
@@ -679,6 +656,9 @@ impl Model<'_> {
             return;
         }
         for place in from..self.items.len() {
+            if self.stopped() {
+                break;
+            }
             if self.push(walk, place) {
                 self.visit(walk, place);
                 self.pop(walk);
@@ -735,6 +715,21 @@ impl Model<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_formula_deadline_preserves_time_for_verification() {
+        let start = Instant::now();
+        assert_eq!(deadline(start, None), start + FORMULA_TIME);
+        assert_eq!(
+            deadline(start, Some(start + Duration::from_secs(20))),
+            start + FORMULA_TIME
+        );
+        assert_eq!(
+            deadline(start, Some(start + Duration::from_secs(1))),
+            start + Duration::from_millis(500)
+        );
+        assert_eq!(deadline(start, Some(start)), start);
+    }
 
     #[test]
     fn a_chain_penalises_all_but_the_strongest_bonus() {

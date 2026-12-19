@@ -7,9 +7,9 @@
 //! price.
 //!
 //! It searches in stages: each stage adds one module or rig to the best few sets of the stage
-//! before, and sets that do not fit the CPU, powergrid, calibration or budget are dropped. Then
-//! it goes through every set there is to prove the best one ([`exact`], [`formula`]), for as
-//! long as its time allows.
+//! before, and sets that do not fit the CPU, powergrid, calibration or budget are dropped.
+//! If that left sets unexplored, the stacking formula can improve the incumbent. Only a
+//! complete engine search (the stages themselves or [`exact`]) certifies the winner.
 //!
 //! Ported from EFA's fitting wizard, which this stays close to on purpose: a fix there is a
 //! fix here.
@@ -25,7 +25,7 @@ use std::{
 
 use super::{Budget, Change, Limits, Prices, Progress, SearchTiers, Setup};
 use crate::fitting::{
-    data::{Catalog, Slot, TypeId},
+    data::{Catalog, Slot, TypeId, attr},
     engine::{DamageBench, DamageProbe, Engine, Resource},
     fit::{Fit, Module, Mutation},
 };
@@ -54,6 +54,10 @@ const RIGS: [&str; 9] = [
     "Bay Loading Accelerator I",
     "Sentry Damage Augmentor I",
 ];
+
+/// Synchronizers make a module's faction part of its damage contribution. In their
+/// presence compare rolls only within one base type, never across market variants.
+const RIG_SYNCHRONIZER_GROUP: i32 = 5140;
 
 /// The rack damage modules go in.
 const SLOT: Slot = Slot::Low;
@@ -162,15 +166,15 @@ pub struct Offer {
 /// A module the search can fit.
 #[derive(Debug, Clone)]
 pub struct Candidate {
-    /// The T1 module of its kind.
+    /// The T1 type for comparisons, or the specific base with a synchronizer fitted.
     pub family: TypeId,
     pub module: Module,
     /// The market's price, or what the contract asks.
     pub price: Option<f64>,
     /// The contract an abyssal one is on; there is one of each of those.
     pub offer: Option<Offer>,
-    /// What mutaplasmids roll on its kind, as (attribute, merit) with the higher merit the
-    /// better, CPU and powergrid among them. Empty for a kind no mutaplasmid takes.
+    /// Damage and fitting attributes as (attribute, merit), higher is better. Empty for
+    /// a kind no mutaplasmid takes.
     pub merits: Vec<(i32, f64)>,
     /// Those attributes as they stand, for the kinds of module it is one of.
     pub values: Vec<(i32, f64)>,
@@ -185,22 +189,6 @@ impl Candidate {
     /// What tells this candidate from the others: its type, and its item for an abyssal one.
     fn key(&self) -> (TypeId, i64) {
         (self.module.type_id, self.offer.map_or(0, |o| o.item_id))
-    }
-
-    /// Whether this is at least as good as `other`, of its kind, in everything that is rolled
-    /// and costs no more, so that no set is worse off with this in the other's place.
-    fn covers(&self, other: &Self) -> bool {
-        !self.merits.is_empty()
-            && self.merits.len() == other.merits.len()
-            && self
-                .merits
-                .iter()
-                .zip(&other.merits)
-                .all(|(a, b)| a.1 >= b.1)
-            && self
-                .price
-                .zip(other.price)
-                .is_some_and(|(mine, theirs)| mine <= theirs)
     }
 }
 
@@ -344,6 +332,13 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    fn best_first(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .score
+            .total_cmp(&self.score)
+            .then(self.price.total_cmp(&other.price))
+    }
+
     /// What fitting this set does to the fit the problem was made from.
     pub fn change(&self, problem: &Problem, catalog: &Catalog) -> Change {
         let modules = self
@@ -425,8 +420,7 @@ pub struct Found {
     /// Whether the first set is proven the best there is for the problem: every other set was
     /// scored or ruled out. False when that took too long.
     pub proven: bool,
-    /// The proof went through the sets by the stacking formula, which the engine bore out on
-    /// this fit, rather than by the engine alone.
+    /// Whether the stacking model supplied the winning set.
     pub by_formula: bool,
 }
 
@@ -444,8 +438,8 @@ impl Setup<'_> {
             .collect()
     }
 
-    /// The attributes mutaplasmids roll on a kind of module, sorted.
-    fn rolled_attrs(&self, family: TypeId) -> Vec<i32> {
+    /// The damage and fitting attributes needed to compare a family, sorted.
+    fn comparison_attrs(&self, family: TypeId) -> Vec<i32> {
         let mutas = &self.catalog.mutaplasmids;
         let mut attrs: Vec<i32> = self
             .catalog
@@ -457,6 +451,18 @@ impl Setup<'_> {
             .filter_map(|&m| mutas.get(m))
             .flat_map(|m| m.ranges.iter().map(|&(a, _)| a))
             .collect();
+        // Fitting costs can vary between base types even when the roll leaves them alone.
+        if !attrs.is_empty() {
+            attrs.extend([attr::CPU, attr::POWER]);
+            if self
+                .catalog
+                .variations_of(family)
+                .iter()
+                .any(|&id| self.catalog.attr(id, attr::DRONE_DAMAGE_BONUS).is_some())
+            {
+                attrs.push(attr::DRONE_DAMAGE_BONUS);
+            }
+        }
         attrs.sort_unstable();
         attrs.dedup();
         attrs
@@ -545,20 +551,29 @@ impl Setup<'_> {
         }
     }
 
-    /// The kinds of damage module that raise the goal's number on this fit, by T1 type.
-    fn useful_families(&self, bench: &mut DamageBench, room: &Room, goal: Goal) -> Vec<TypeId> {
+    /// Test every base. A faction variant may boost drones even when the usual
+    /// weapon upgrade does nothing on this fit.
+    fn useful_bases(
+        &self,
+        bench: &mut DamageBench,
+        room: &Room,
+        goal: Goal,
+    ) -> HashMap<TypeId, TypeId> {
         let Some(&at) = room.positions.first() else {
-            return Vec::new();
+            return HashMap::new();
         };
         let bare = Numbers::of(&bench.probe(&[], &[])).value(goal);
-        self.damage_families()
-            .into_iter()
-            .filter(|&family| {
-                let module = Module::new(self.catalog, self.usual(family));
+        let mut bases = HashMap::new();
+        for family in self.damage_families() {
+            for &id in self.catalog.variations_of(family) {
+                let module = Module::new(self.catalog, id);
                 let with = Numbers::of(&bench.probe(&[(SLOT, at, &module)], &[])).value(goal);
-                raises(with, bare)
-            })
-            .collect()
+                if raises(with, bare) {
+                    bases.insert(id, family);
+                }
+            }
+        }
+        bases
     }
 
     /// The kinds of damage rig that raise the goal's number on this fit, by T1 type.
@@ -573,18 +588,33 @@ impl Setup<'_> {
             .collect()
     }
 
-    /// The abyssal types worth asking `MutaMarket` for: what the mutaplasmids make of the damage
-    /// modules that do something on this fit.
-    pub fn damage_abyssals(&self, engine: &Engine, fit: &Fit, choices: &Choices) -> Vec<TypeId> {
+    /// Look up offers by the source type, since several variants (some with drone
+    /// damage and some without) can mutate into the very same abyssal type.
+    pub(crate) fn damage_abyssal_bases(
+        &self,
+        engine: &Engine,
+        fit: &Fit,
+        choices: &Choices,
+    ) -> Vec<TypeId> {
         let room = self.damage_room(fit, choices);
         let Some(mut bench) = engine.damage_bench(&room.fit) else {
             return Vec::new();
         };
+        let mut bases: Vec<_> = self
+            .useful_bases(&mut bench, &room, choices.goal)
+            .into_keys()
+            .filter(|&id| !self.catalog.mutaplasmids.for_base(id).is_empty())
+            .collect();
+        bases.sort_unstable();
+        bases
+    }
+
+    /// The abyssal result types of useful base modules.
+    pub fn damage_abyssals(&self, engine: &Engine, fit: &Fit, choices: &Choices) -> Vec<TypeId> {
         let mutas = &self.catalog.mutaplasmids;
         let mut types: Vec<TypeId> = self
-            .useful_families(&mut bench, &room, choices.goal)
+            .damage_abyssal_bases(engine, fit, choices)
             .into_iter()
-            .flat_map(|family| self.catalog.variations_of(family).to_vec())
             .flat_map(|base| {
                 mutas
                     .for_base(base)
@@ -648,17 +678,23 @@ impl Setup<'_> {
         let Some(&at) = room.positions.first() else {
             return problem;
         };
-        let families = self.useful_families(&mut bench, &room, choices.goal);
+        let bases = self.useful_bases(&mut bench, &room, choices.goal);
+        let families = self.damage_families();
+        let synchronizer = room.fit.rigs.iter().flatten().any(|&rig| {
+            self.catalog
+                .get(rig)
+                .is_some_and(|t| t.group_id == RIG_SYNCHRONIZER_GROUP)
+        });
+        let group = |base, family| if synchronizer { base } else { family };
 
-        let rolled: HashMap<TypeId, Vec<i32>> = families
+        let attributes: HashMap<TypeId, Vec<i32>> = families
             .iter()
-            .map(|&f| (f, self.rolled_attrs(f)))
+            .map(|&f| (f, self.comparison_attrs(f)))
             .collect();
-        // What stays on and stacks with what the search adds, for the proof by formula.
-        let mut stacking: Vec<i32> = rolled.values().flatten().copied().collect();
+        // What stays on and stacks with what the search adds, for the stacking model.
+        let mut stacking: Vec<i32> = attributes.values().flatten().copied().collect();
         stacking.sort_unstable();
         stacking.dedup();
-        let all_families = self.damage_families();
         let bonuses = |id: TypeId| -> Vec<(i32, f64)> {
             stacking.iter().map(|&a| (a, self.attr(id, a))).collect()
         };
@@ -666,9 +702,9 @@ impl Setup<'_> {
             rig.values = bonuses(rig.type_id);
         }
         for module in room.fit.rack(SLOT).iter().flatten() {
-            if let Some(family) = self.damage_family(module, &all_families) {
+            if let Some(family) = self.damage_family(module, &families) {
                 problem.ambient.push(Ambient {
-                    family: Some(family),
+                    family: Some(group(module.base_type(), family)),
                     values: self.values(module, &stacking),
                 });
             }
@@ -683,12 +719,12 @@ impl Setup<'_> {
         for &family in &families {
             for id in self.search_variations(family, false, choices.search_tiers) {
                 let price = prices.get(&id).copied();
-                if within(price) {
+                if bases.contains_key(&id) && within(price) {
                     let module = Module::new(self.catalog, id);
                     candidates.push(Candidate {
-                        family,
-                        merits: self.merits(&module, &rolled[&family]),
-                        values: self.values(&module, &rolled[&family]),
+                        family: group(id, family),
+                        merits: self.merits(&module, &attributes[&family]),
+                        values: self.values(&module, &attributes[&family]),
                         module,
                         price,
                         offer: None,
@@ -701,21 +737,29 @@ impl Setup<'_> {
         }
         let market = candidates.len();
         if choices.abyssals {
-            let mut seen = HashSet::new();
+            // An owned module left on the fit cannot occupy a second slot.
+            let mut seen: HashSet<_> = room
+                .fit
+                .rack(SLOT)
+                .iter()
+                .flatten()
+                .filter_map(|m| m.item_id)
+                .collect();
             for listing in listings {
+                if !within(Some(listing.price)) || seen.contains(&listing.item_id) {
+                    continue;
+                }
+                let Some(&family) = bases.get(&listing.base) else {
+                    continue;
+                };
                 let Some(module) = listing.module(self.catalog) else {
                     continue;
                 };
-                let Some(family) = self.damage_family(&module, &families) else {
-                    continue;
-                };
-                if !within(Some(listing.price)) || !seen.insert(listing.item_id) {
-                    continue;
-                }
+                seen.insert(listing.item_id);
                 candidates.push(Candidate {
-                    family,
-                    merits: self.merits(&module, &rolled[&family]),
-                    values: self.values(&module, &rolled[&family]),
+                    family: group(listing.base, family),
+                    merits: self.merits(&module, &attributes[&family]),
+                    values: self.values(&module, &attributes[&family]),
                     alone: 0.0,
                     cpu: 0.0,
                     power: 0.0,
@@ -729,23 +773,23 @@ impl Setup<'_> {
             }
         }
 
-        // What each does alone: an abyssal one that does not fit by itself never will, and
-        // the proof goes through the strongest first.
+        // Remove dominated rolls before paying for an engine transaction per item.
+        // Keep the market choices for the price alternatives shown alongside the winner.
+        let keep = replacements(&candidates, room.positions.len(), true);
         let bare = bench.probe(&[], &[]);
-        let mut fits = Vec::with_capacity(candidates.len());
-        for c in &mut candidates {
+        for (i, mut c) in candidates.into_iter().enumerate() {
+            if i >= market && keep[i].is_none() {
+                continue;
+            }
             let probe = bench.probe(&[(SLOT, at, &c.module)], &[]);
+            if i >= market && bare.fits() && !probe.fits() {
+                continue;
+            }
             c.alone = Numbers::of(&probe).value(choices.goal);
             c.cpu = probe.cpu.used - bare.cpu.used;
             c.power = probe.powergrid.used - bare.powergrid.used;
-            fits.push(probe.fits() || !bare.fits());
+            problem.candidates.push(c);
         }
-        let keep = worth_trying(&candidates, &fits, market, room.positions.len());
-        problem.candidates = candidates
-            .into_iter()
-            .zip(keep)
-            .filter_map(|(c, keep)| keep.then_some(c))
-            .collect();
         problem
     }
 }
@@ -755,35 +799,86 @@ fn raises(with: f64, bare: f64) -> bool {
     with > bare * (1.0 + 1e-9) + 1e-9
 }
 
-/// Which candidates the search tries: every market module, and the abyssal ones that fit and
-/// that no set needs. A market module of its kind that is as good in everything rolled and as
-/// cheap rules an abyssal one out, since there are as many of those as slots; so do as many
-/// abyssal ones as there are slots. Nothing else is left out, so the best set is still there.
-fn worth_trying(candidates: &[Candidate], fits: &[bool], market: usize, slots: usize) -> Vec<bool> {
-    (0..candidates.len())
-        .map(|i| {
-            if i < market {
-                return true;
+/// Keep enough copies of each trade-off to fill every slot. In lexicographic order a
+/// replacement that is no dearer and no worse in any attribute comes first. Only compare
+/// against survivors: a discarded replacement already has enough better copies itself.
+/// With n candidates and k survivors this takes O(n log n + nk) for fixed attributes.
+/// None means the candidate can be discarded. Otherwise, record its strictly preferred
+/// substitutes: an optimum using this item can always be chosen to use those first.
+fn replacements(candidates: &[Candidate], slots: usize, fitting: bool) -> Vec<Option<Vec<usize>>> {
+    let mut keep = vec![Some(Vec::new()); candidates.len()];
+    let mut groups = HashMap::new();
+    for (i, c) in candidates.iter().enumerate() {
+        let damage = |a| !matches!(a, attr::CPU | attr::POWER);
+        // No known damage dimensions means no safe comparison (even in the relaxed pass).
+        if !c.merits.iter().any(|m| damage(m.0)) {
+            continue;
+        }
+        let (attrs, dims): (Vec<_>, Vec<_>) = c
+            .merits
+            .iter()
+            .filter(|m| fitting || damage(m.0))
+            .copied()
+            .unzip();
+        groups
+            .entry((c.family, attrs, c.price.is_some()))
+            .or_insert_with(Vec::new)
+            .push((i, dims));
+    }
+    for group in groups.values_mut() {
+        group.sort_by(|(i, a), (j, b)| {
+            let (x, y) = (&candidates[*i], &candidates[*j]);
+            x.price
+                .unwrap_or_default()
+                .total_cmp(&y.price.unwrap_or_default())
+                .then_with(|| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal))
+                .then(x.offer.is_some().cmp(&y.offer.is_some()))
+        });
+        let mut survivors: Vec<&(usize, Vec<f64>)> = Vec::new();
+        for entry @ (i, dims) in group.iter() {
+            let mut better = Vec::new();
+            for &(j, other) in &survivors {
+                if other.iter().zip(dims).all(|(a, b)| a >= b) {
+                    better.push(*j);
+                    if candidates[*j].offer.is_none() || better.len() >= slots {
+                        keep[*i] = None;
+                        break;
+                    }
+                }
             }
-            let c = &candidates[i];
-            let same = |j: &usize| candidates[*j].family == c.family;
-            let beaten_by_market = (0..market).filter(same).any(|j| candidates[j].covers(c));
-            let better = (market..candidates.len())
-                .filter(same)
-                .filter(|&j| {
-                    j != i && candidates[j].covers(c) && (!c.covers(&candidates[j]) || j < i)
-                })
-                .count();
-            fits[i] && !beaten_by_market && better < slots
-        })
-        .collect()
+            if keep[*i].is_some() {
+                keep[*i] = Some(better);
+                survivors.push(entry);
+            }
+        }
+    }
+    keep
 }
 
-/// A set being tried: candidate and rig indices, sorted.
+/// A set being tried, by candidate and rig indices.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 struct State {
     picks: Vec<usize>,
     rigs: Vec<usize>,
+}
+
+/// Every choice of rigs for the free rig slots, none included, each once.
+fn rig_sets(problem: &Problem) -> Vec<Vec<usize>> {
+    let mut all = vec![Vec::new()];
+    let mut grow: Vec<Vec<usize>> = vec![Vec::new()];
+    for _ in 0..problem.rig_depth() {
+        let mut next = Vec::new();
+        for set in &grow {
+            for r in set.last().copied().unwrap_or(0)..problem.rigs.len() {
+                let mut bigger = set.clone();
+                bigger.push(r);
+                next.push(bigger);
+            }
+        }
+        all.extend(next.iter().cloned());
+        grow = next;
+    }
+    all
 }
 
 /// The best sets for the problem, best first, at most `keep` of them. Empty when nothing fits
@@ -813,12 +908,6 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
         depth.saturating_sub(state.picks.len()) as f64 * cheapest_module
             + rig_depth.saturating_sub(state.rigs.len()) as f64 * cheapest_rig
     };
-    let best_first = |a: &Outcome, b: &Outcome| {
-        b.score
-            .total_cmp(&a.score)
-            .then(a.price.total_cmp(&b.price))
-    };
-
     // A copy of the bench for each thread, made once and used for every stage.
     let mut benches = vec![bench.clone(); threads()];
     let mut seen: HashSet<State> = HashSet::new();
@@ -826,7 +915,8 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
     let mut rejected = Rejected::default();
     let mut beam: Vec<State> = vec![State::default()];
     // Each stage adds a module or a rig, so rigs compete with modules for the budget.
-    for _ in 0..depth + rig_depth {
+    let mut exhaustive = true;
+    for stage in 0..depth + rig_depth {
         // A stage's sets are all one bigger than the last stage's, so none comes up again.
         seen.clear();
         let mut next = Vec::new();
@@ -871,7 +961,10 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
         if scored.is_empty() {
             break;
         }
-        scored.sort_by(best_first);
+        // If every feasible prefix was expanded, even the last stage can be arbitrarily
+        // wide: nothing grows from it. An interrupted stage is never a certificate.
+        exhaustive &= stage + 1 == depth + rig_depth || scored.len() <= BEAM;
+        scored.sort_by(Outcome::best_first);
         let state = |o: &Outcome| State {
             picks: o.picks.clone(),
             rigs: o.rigs.clone(),
@@ -910,7 +1003,27 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
         .done
         .store(progress.total.load(Ordering::Relaxed), Ordering::Relaxed);
 
-    all.sort_by(best_first);
+    all.sort_by(Outcome::best_first);
+    let mut proven = exhaustive && !progress.stopped();
+    let mut by_formula = false;
+    if !proven && !progress.stopped() {
+        let score = all.first().map_or(0.0, |o| o.score);
+        if let Some((Some(found), _)) = formula::search(&bench, problem, progress, score) {
+            all.insert(0, found);
+            by_formula = true;
+        }
+        if !progress.stopped() {
+            let (better, done) = exact::prove(&bench, problem, progress, all.first());
+            if let Some(found) = better {
+                all.insert(0, found);
+                by_formula = false;
+            }
+            proven = done;
+        }
+    }
+    if progress.cancelled() {
+        return Found::default();
+    }
     // Different picks can be the same set: two market modules of one type.
     let mut shown = HashSet::new();
     all.retain(|o| {
@@ -939,36 +1052,8 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
         }
     }
     order.sort_unstable();
-    let mut outcomes: Vec<Outcome> = order.into_iter().map(|i| all[i].clone()).collect();
-    // The staged search can miss the best set; go through all of them to be sure: by the
-    // stacking formula when the engine bears it out on this fit, which is quick, and else
-    // with the engine itself.
-    let mut score = outcomes.first().map_or(0.0, |o| o.score);
-    let mut better = None;
-    let mut proven = false;
-    let mut by_formula = false;
-    if let Some((found, done)) = formula::prove(&bench, problem, progress, score) {
-        if let Some(found) = found {
-            score = found.score;
-            better = Some(found);
-        }
-        proven = done;
-        by_formula = done;
-    }
-    if !proven && !progress.stopped() {
-        let (found, done) = exact::prove(&bench, problem, progress, score);
-        if found.is_some() {
-            better = found;
-        }
-        proven = done;
-    }
-    if progress.cancelled() {
-        return Found::default();
-    }
-    if let Some(best) = better {
-        outcomes.insert(0, best);
-        outcomes.truncate(keep.max(1));
-    }
+    let outcomes: Vec<Outcome> = order.into_iter().map(|i| all[i].clone()).collect();
+    proven &= !outcomes.is_empty();
     Found {
         outcomes,
         rejected,
@@ -977,16 +1062,15 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
     }
 }
 
-/// The best set by the stacking formula alone, as the search falls back on it: a set better
-/// than `incumbent` when there is one and whether the best is proven, None when the formula
-/// does not describe the problem.
+/// The best improvement found by the stacking model and whether its walk finished.
+/// Completion here applies to the model alone. Use [`optimise`] for an engine proof.
 pub fn prove_by_formula(
     engine: &Engine,
     problem: &Problem,
     incumbent: f64,
 ) -> Option<(Option<Outcome>, bool)> {
     let bench = engine.damage_bench(&problem.fit)?.limited(problem.limits);
-    formula::prove(&bench, problem, &Progress::default(), incumbent)
+    formula::search(&bench, problem, &Progress::default(), incumbent)
 }
 
 /// The set of these candidates and rigs, by index, scored on a bench of the problem's fit; None
@@ -1060,7 +1144,10 @@ fn evaluate_all(
             .collect();
         let mut scored = Vec::new();
         let mut rejected = Rejected::default();
-        for (chunk, dropped) in handles.into_iter().filter_map(|h| h.join().ok()) {
+        for (chunk, dropped) in handles
+            .into_iter()
+            .map(|h| h.join().expect("damage worker panicked"))
+        {
             scored.extend(chunk);
             rejected += dropped;
         }
@@ -1076,11 +1163,11 @@ fn evaluate(
     state: &State,
     relaxed: bool,
 ) -> Result<Outcome, Rejected> {
-    let modules: Vec<&Candidate> = state
-        .picks
-        .iter()
-        .map(|&c| &problem.candidates[c])
-        .collect();
+    // The beam, formula and proof traverse candidates in different orders. Keep the
+    // slot assignment and floating-point sum identical for the same set.
+    let mut picks = state.picks.clone();
+    picks.sort_unstable();
+    let modules: Vec<&Candidate> = picks.iter().map(|&c| &problem.candidates[c]).collect();
     let rigs: Vec<&RigCandidate> = state.rigs.iter().map(|&r| &problem.rigs[r]).collect();
     let mut priced = true;
     let price: f64 = modules
@@ -1118,7 +1205,7 @@ fn evaluate(
     }
     let numbers = Numbers::of(&probe);
     Ok(Outcome {
-        picks: state.picks.clone(),
+        picks,
         rigs: state.rigs.clone(),
         score: numbers.value(problem.goal),
         numbers,
@@ -1168,16 +1255,220 @@ mod tests {
             candidate(Some(3), 105.0, 30.0, 1e8),
             // Worse than two abyssals in everything, with two slots to fill.
             candidate(Some(4), 104.0, 32.0, 6e8),
-            // Does not fit even alone.
+            // Strong but CPU-hungry. Fitting is checked separately.
             candidate(Some(5), 120.0, 90.0, 1e6),
         ];
-        let fits = [true, true, true, true, true, false];
+
         assert_eq!(
-            worth_trying(&candidates, &fits, 1, 2),
-            [true, true, false, true, false, false]
+            replacements(&candidates, 2, true),
+            [
+                Some(vec![]),
+                Some(vec![]),
+                None,
+                Some(vec![]),
+                None,
+                Some(vec![])
+            ]
         );
         // With three slots the fourth could still be the third module.
-        assert!(worth_trying(&candidates, &fits, 1, 3)[4]);
+        assert_eq!(replacements(&candidates, 3, true)[4], Some(vec![3, 1]));
+    }
+
+    #[test]
+    fn dominance_keeps_unknown_families_and_enough_identical_copies() {
+        let mut rolls: Vec<_> = (1..=4)
+            .map(|id| candidate(Some(id), 1.1, 24.0, 100.0))
+            .collect();
+        assert_eq!(
+            replacements(&rolls, 2, true),
+            [Some(vec![]), Some(vec![0]), None, None]
+        );
+        // A repeatable market pick wins an exact tie even when it comes last.
+        rolls.push(candidate(None, 1.1, 24.0, 100.0));
+        assert_eq!(
+            replacements(&rolls, 2, true),
+            [None, None, None, None, Some(vec![])]
+        );
+        for c in &mut rolls {
+            c.merits.clear();
+        }
+        for fitting in [true, false] {
+            assert_eq!(
+                replacements(&rolls, 2, fitting),
+                vec![Some(vec![]); rolls.len()]
+            );
+        }
+    }
+
+    #[test]
+    fn engine_proof_matches_exhaustive_search_without_a_beam_incumbent() {
+        use crate::fitting::{
+            Simulator, eft,
+            solver::{Facts, Limit, SearchGroup},
+        };
+        use std::{path::Path, time::Instant};
+
+        // Two free low slots and one free rig, with ambient stacking from the first two gyros.
+        let sim = Simulator::load(Path::new("tests/fixtures/fitting/sde"), None).unwrap();
+        let fit = eft::parse(
+            &sim.catalog,
+            "[Vargur, Proof]
+Gyrostabilizer II
+Gyrostabilizer II
+Tracking Enhancer II
+Damage Control II
+
+800mm Repeating Cannon II, Hail L
+
+Large Projectile Burst Aerator I
+",
+        )
+        .unwrap()
+        .fit;
+        let facts = Facts::gather(&sim.engine, &sim.catalog, &fit).unwrap();
+        let setup = Setup::new(&sim.catalog, &facts);
+        let id = |name| sim.catalog.find(name).unwrap().id;
+        let gyro = id("Gyrostabilizer II");
+        let prices = Prices::from([
+            (gyro, 5.0),
+            (id("Large Projectile Burst Aerator I"), 2.0),
+            (id("Large Projectile Collision Accelerator I"), 3.0),
+        ]);
+        let damage = sim.catalog.attr_by_name("damageMultiplier").unwrap();
+        let speed = sim.catalog.attr_by_name("speedMultiplier").unwrap();
+        // Stronger rolls cost more. The second half trades rate of fire against CPU.
+        // Leave more distinct first picks than the beam can keep.
+        let listings: Vec<_> = (0..24)
+            .map(|i| Listing {
+                item_id: i64::from(i + 1),
+                base: gyro,
+                mutaplasmid: id("Unstable Gyrostabilizer Mutaplasmid"),
+                attrs: vec![
+                    (attr::CPU, 24.0 + f64::from(i % 6) * 3.0),
+                    (damage, 1.101 + f64::from(i) * 0.0008),
+                    (speed, 0.893 - f64::from(i % 11) * 0.002),
+                ],
+                contract: Some(i64::from(i + 1)),
+                price: f64::from(i + 1),
+            })
+            .collect();
+        let used = Numbers::now(&sim.engine, &fit).cpu.used.ceil() as u32;
+        for (goal, total, cpu) in [
+            (Goal::Dps, None, Limit::Ship),
+            (Goal::Dps, Some(32), Limit::Fixed(used + 52)),
+            (Goal::Volley, Some(26), Limit::Ship),
+            (Goal::Volley, Some(5), Limit::Fixed(used + 24)),
+            (Goal::Dps, Some(3), Limit::Fixed(used)),
+        ] {
+            let choices = Choices {
+                goal,
+                refit: false,
+                abyssals: true,
+                search_tiers: SearchTiers::of(&[SearchGroup::T2]),
+                budget: Budget { total, each: None },
+                limits: Limits {
+                    cpu,
+                    ..Limits::default()
+                },
+            };
+            let problem = setup.damage_problem(&sim.engine, &fit, &choices, &prices, &listings);
+            assert_eq!(
+                (problem.positions.len(), problem.rig_positions.len()),
+                (2, 1)
+            );
+            if total.is_none() {
+                assert!(problem.candidates.len() > BEAM);
+            }
+            // Independent enumeration over the *raw* offers, including those filtered
+            // during preparation. The market gyro may repeat, the rolls may not.
+            let mut bench = sim
+                .engine
+                .damage_bench(&fit)
+                .unwrap()
+                .limited(choices.limits);
+            let mut items = vec![(Module::new(&sim.catalog, gyro), prices[&gyro])];
+            items.extend(
+                listings
+                    .iter()
+                    .map(|l| (l.module(&sim.catalog).unwrap(), l.price)),
+            );
+            let mut expected = (0.0, f64::INFINITY);
+            for first in 0..=items.len() {
+                for second in first..=items.len() {
+                    if first == second && first != 0 && first != items.len() {
+                        continue;
+                    }
+                    let mut modules = Vec::new();
+                    let mut cost = 0.0;
+                    for (at, i) in [first, second].into_iter().enumerate() {
+                        if let Some((m, price)) = items.get(i) {
+                            modules.push((SLOT, problem.positions[at], m));
+                            cost += price;
+                        }
+                    }
+                    for rig in std::iter::once(None).chain(problem.rigs.iter().map(Some)) {
+                        let price = cost + rig.and_then(|r| r.price).unwrap_or_default();
+                        if total.is_some_and(|max| price > max as f64)
+                            || (modules.is_empty() && rig.is_none())
+                        {
+                            continue;
+                        }
+                        let probe = bench.probe(&modules, rig.map(|r| r.type_id).as_slice());
+                        let score = Numbers::of(&probe).value(goal);
+                        if probe.fits()
+                            && (score > expected.0 || (score == expected.0 && price < expected.1))
+                        {
+                            expected = (score, price);
+                        }
+                    }
+                }
+            }
+            let verification = Progress::default();
+            let (winner, proven) = exact::prove(&bench, &problem, &verification, None);
+            assert!(proven);
+            if total.is_none() {
+                // Skipping a first-pick suffix must account for each task exactly once,
+                // including tasks already claimed by other workers.
+                let tasks = verification.total.load(Ordering::Relaxed);
+                assert!(tasks > 0);
+                assert_eq!(verification.done.load(Ordering::Relaxed), tasks);
+            }
+            let found = optimise(&sim.engine, &problem, &Progress::default(), 8);
+            assert!(found.proven);
+            for best in [winner.as_ref().unwrap(), &found.outcomes[0]] {
+                assert!(
+                    (best.score - expected.0).abs() < 1e-9,
+                    "{choices:?} {best:?} {expected:?}"
+                );
+                assert_eq!(best.price, expected.1, "{choices:?}");
+            }
+            let expired = Progress::until(Instant::now());
+            assert!(!optimise(&sim.engine, &problem, &expired, 8).proven);
+            assert!(!exact::prove(&bench, &problem, &expired, winner.as_ref()).1);
+        }
+
+        // The extra rate of fire on the expensive roll is irrelevant to volley.
+        // The proof must replace an equally strong incumbent even without a budget.
+        let mut tied = [listings[0].clone(), listings[1].clone()];
+        tied[1].attrs[1] = tied[0].attrs[1];
+        let choices = Choices {
+            goal: Goal::Volley,
+            refit: false,
+            abyssals: true,
+            ..Choices::default()
+        };
+        let mut problem = setup.damage_problem(&sim.engine, &fit, &choices, &Prices::new(), &tied);
+        problem.candidates.retain(|c| c.offer.is_some());
+        problem.positions.truncate(1);
+        problem.rigs.clear();
+        let mut bench = sim.engine.damage_bench(&fit).unwrap();
+        let expensive = score(&mut bench, &problem, &[1], &[]).unwrap();
+        let (winner, proven) =
+            exact::prove(&bench, &problem, &Progress::default(), Some(&expensive));
+        assert!(proven);
+        let winner = winner.unwrap();
+        assert_eq!(winner.score, expensive.score);
+        assert_eq!(winner.price, tied[0].price);
     }
 
     #[test]
