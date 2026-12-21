@@ -1263,6 +1263,164 @@ mod tests {
     }
 
     #[test]
+    fn engine_proof_matches_exhaustive_search_across_two_families() {
+        use crate::fitting::{
+            Simulator, eft,
+            solver::{Facts, Limit, SearchGroup},
+        };
+        use std::path::Path;
+
+        // Guns and drones in space: gyrostabilizers and drone damage amplifiers share the
+        // three free low slots.
+        let sim = Simulator::load(Path::new("tests/fixtures/fitting/sde"), None).unwrap();
+        let fit = eft::parse(
+            &sim.catalog,
+            "[Vargur, Split]
+Tracking Enhancer II
+Tracking Enhancer II
+Damage Control II
+
+800mm Repeating Cannon II, Hail L
+
+Hobgoblin II x5
+",
+        )
+        .unwrap()
+        .fit;
+        let facts = Facts::gather(&sim.engine, &sim.catalog, &fit).unwrap();
+        let setup = Setup::new(&sim.catalog, &facts);
+        let id = |name| sim.catalog.find(name).unwrap().id;
+        let (gyro, amplifier) = (id("Gyrostabilizer II"), id("Drone Damage Amplifier II"));
+        let prices = Prices::from([(gyro, 5.0), (amplifier, 4.0)]);
+        let damage = sim.catalog.attr_by_name("damageMultiplier").unwrap();
+        let speed = sim.catalog.attr_by_name("speedMultiplier").unwrap();
+        // Stronger rolls cost more, and the two families' prices interleave, so which family
+        // a slot goes to depends on the budget.
+        let listings: Vec<_> = (0..7)
+            .flat_map(|i| {
+                [
+                    Listing {
+                        item_id: i64::from(2 * i + 1),
+                        base: gyro,
+                        mutaplasmid: id("Unstable Gyrostabilizer Mutaplasmid"),
+                        attrs: vec![
+                            (attr::CPU, 24.0 + f64::from(i % 3) * 4.0),
+                            (damage, 1.101 + f64::from(i) * 0.003),
+                            (speed, 0.893 - f64::from(i % 4) * 0.004),
+                        ],
+                        contract: Some(i64::from(2 * i + 1)),
+                        price: f64::from(3 * i + 2),
+                    },
+                    Listing {
+                        item_id: i64::from(2 * i + 2),
+                        base: amplifier,
+                        mutaplasmid: id("Radical Drone Damage Amplifier Mutaplasmid"),
+                        attrs: vec![
+                            (attr::CPU, 26.0 + f64::from(i % 4) * 3.0),
+                            (attr::DRONE_DAMAGE_BONUS, 18.0 + f64::from(i) * 0.9),
+                        ],
+                        contract: Some(i64::from(2 * i + 2)),
+                        price: f64::from(2 * i + 1),
+                    },
+                ]
+            })
+            .collect();
+        let used = Numbers::now(&sim.engine, &fit).cpu.used.ceil() as u32;
+        for (total, cpu) in [
+            (None, Limit::Ship),
+            (Some(40), Limit::Ship),
+            (Some(21), Limit::Ship),
+            (Some(12), Limit::Fixed(used + 85)),
+            (Some(6), Limit::Ship),
+        ] {
+            let choices = Choices {
+                refit: false,
+                abyssals: true,
+                search_tiers: SearchTiers::of(&[SearchGroup::T2]),
+                budget: Budget { total, each: None },
+                limits: Limits {
+                    cpu,
+                    ..Limits::default()
+                },
+                ..Choices::default()
+            };
+            let mut problem = setup.damage_problem(&sim.engine, &fit, &choices, &prices, &listings);
+            // The slots are the question here, not the rigs.
+            problem.rigs.clear();
+            assert_eq!(problem.positions.len(), 3);
+            let families: HashSet<_> = problem.candidates.iter().map(|c| c.family).collect();
+            assert_eq!(families.len(), 2);
+
+            // Independent enumeration over the raw offers: every set of up to three, the
+            // market modules as often as wanted, each roll once.
+            let mut bench = sim
+                .engine
+                .damage_bench(&fit)
+                .unwrap()
+                .limited(choices.limits);
+            let mut items = vec![
+                (Module::new(&sim.catalog, gyro), prices[&gyro], true),
+                (
+                    Module::new(&sim.catalog, amplifier),
+                    prices[&amplifier],
+                    true,
+                ),
+            ];
+            items.extend(
+                listings
+                    .iter()
+                    .map(|l| (l.module(&sim.catalog).unwrap(), l.price, false)),
+            );
+            let none = items.len();
+            let mut expected = (0.0, f64::INFINITY);
+            for first in 0..=none {
+                for second in first..=none {
+                    for third in second..=none {
+                        let picks = [first, second, third];
+                        let repeats = picks
+                            .windows(2)
+                            .any(|pair| pair[0] == pair[1] && pair[0] != none && !items[pair[0]].2);
+                        if repeats || first == none {
+                            continue;
+                        }
+                        let mut modules = Vec::new();
+                        let mut cost = 0.0;
+                        for (at, i) in picks.into_iter().enumerate() {
+                            if let Some((m, price, _)) = items.get(i) {
+                                modules.push((SLOT, problem.positions[at], m));
+                                cost += price;
+                            }
+                        }
+                        if total.is_some_and(|max| cost > max as f64) {
+                            continue;
+                        }
+                        let probe = bench.probe(&modules, &[]);
+                        let score = Numbers::of(&probe).value(Goal::Dps);
+                        if probe.fits()
+                            && (score > expected.0 || (score == expected.0 && cost < expected.1))
+                        {
+                            expected = (score, cost);
+                        }
+                    }
+                }
+            }
+            assert!(expected.0 > 0.0);
+
+            let (winner, proven) = exact::prove(&bench, &problem, &Progress::default(), None);
+            assert!(proven);
+            let found = optimise(&sim.engine, &problem, &Progress::default(), 8);
+            assert!(found.proven);
+            for best in [winner.as_ref().unwrap(), &found.outcomes[0]] {
+                assert!(
+                    (best.score - expected.0).abs() < 1e-9,
+                    "{choices:?} {best:?} {expected:?}"
+                );
+                assert_eq!(best.price, expected.1, "{choices:?}");
+            }
+        }
+    }
+
+    #[test]
     fn engine_proof_matches_exhaustive_search_without_a_beam_incumbent() {
         use crate::fitting::{
             Simulator, eft,

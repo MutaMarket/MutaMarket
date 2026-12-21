@@ -9,6 +9,11 @@
 //! or adding another never decreases damage. A bound for a suffix rules out every choice
 //! of the next module in that suffix, not just one subtree.
 //!
+//! A fit with guns and drones has two families after the same slots. Fitting the best of
+//! both at once bounds too loosely to rule much out, so when that bound holds, each way of
+//! sharing the slots out among the families is bounded on its own: a set takes some slots
+//! from each, and is no better than the best ranks of each family for its share.
+//!
 //! Most abyssal modules cannot be in the best set: one that others beat in everything that
 //! counts is never needed. What counts is damage, price (also to break ties), and CPU and
 //! powergrid when the fit is short of them. So the proof first
@@ -34,6 +39,11 @@ use crate::fitting::{
 /// Sets and bounds the engine works out before the proof is given up, which leaves the best
 /// set found unproven.
 const MAX_PROBES: usize = 3_000_000;
+
+/// Ways of sharing the slots out among the families a bound goes through at most. A hull
+/// with weapons and drones has two families and so one way more than it has slots; past this
+/// the bound that fits every family at once has to do.
+const MAX_SPLITS: usize = 64;
 
 /// Keep borderline branches when engine rounding or subtraction of spent ISK could
 /// otherwise underestimate what remains possible.
@@ -364,7 +374,6 @@ impl<'a> Proof<'a> {
     }
 
     fn can_improve(&self, bench: &mut DamageBench, state: &State, from: usize, room: Room) -> bool {
-        self.probed();
         let slots = self.depth - state.picks.len();
         let problem = self.problem;
         let candidates = &problem.candidates;
@@ -377,7 +386,9 @@ impl<'a> Proof<'a> {
                 1
             }
         };
-        let mut extra = Vec::new();
+        // For each family, what goes on the bench at each rank: one optimistic module, or
+        // the sources themselves where their rolls cannot be combined.
+        let mut ranked: Vec<Vec<Vec<Module>>> = Vec::new();
         for family in &self.families {
             let tops: Vec<_> = family
                 .chains
@@ -391,6 +402,7 @@ impl<'a> Proof<'a> {
                     ranks(items, slots, room.isk)
                 })
                 .collect();
+            let mut by_rank = Vec::new();
             for rank in 0..slots {
                 let sources: Vec<_> = family
                     .chains
@@ -401,39 +413,84 @@ impl<'a> Proof<'a> {
                 if sources.is_empty() {
                     break;
                 }
-                if let Some(module) = combined(candidates, &sources) {
-                    extra.push(module);
-                } else {
-                    extra.extend(sources.iter().map(|&(_, c)| candidates[c].module.clone()));
-                }
+                by_rank.push(match combined(candidates, &sources) {
+                    Some(module) => vec![module],
+                    None => sources
+                        .iter()
+                        .map(|&(_, c)| candidates[c].module.clone())
+                        .collect(),
+                });
+            }
+            if !by_rank.is_empty() {
+                ranked.push(by_rank);
             }
         }
+        let mut loose = Vec::new();
         for &c in &self.loose {
-            extra.extend(std::iter::repeat_n(candidates[c].module.clone(), copies(c)));
+            loose.extend(std::iter::repeat_n(candidates[c].module.clone(), copies(c)));
         }
-        let placed: Vec<_> = state
-            .picks
-            .iter()
-            .zip(&problem.positions)
-            .map(|(&c, &at)| (SLOT, at, &candidates[c].module))
-            .chain(
-                extra
-                    .iter()
-                    .enumerate()
-                    .map(|(i, m)| (SLOT, self.spare + i, m)),
-            )
-            .collect();
         let rigs: Vec<_> = state
             .rigs
             .iter()
             .map(|&r| problem.rigs[r].type_id)
             .collect();
-        let bound = Numbers::of(&bench.probe(&placed, &rigs)).value(problem.goal);
-        self.best
-            .lock()
-            .expect("damage proof")
-            .as_ref()
-            .is_none_or(|b| bound + ROUNDING * b.score.abs() >= b.score)
+        // Whether the picks with `taken[f]` ranks of each family could still beat the best.
+        let mut beats = |taken: &[usize]| {
+            self.probed();
+            let extra = ranked
+                .iter()
+                .zip(taken)
+                .flat_map(|(by_rank, &n)| by_rank[..n].iter().flatten())
+                .chain(&loose);
+            let placed: Vec<_> = state
+                .picks
+                .iter()
+                .zip(&problem.positions)
+                .map(|(&c, &at)| (SLOT, at, &candidates[c].module))
+                .chain(extra.enumerate().map(|(i, m)| (SLOT, self.spare + i, m)))
+                .collect();
+            let bound = Numbers::of(&bench.probe(&placed, &rigs)).value(problem.goal);
+            self.best
+                .lock()
+                .expect("damage proof")
+                .as_ref()
+                .is_none_or(|b| bound + ROUNDING * b.score.abs() >= b.score)
+        };
+        // Every family at every rank at once, past the slot limit: the cheapest bound, and
+        // the only one a single family needs.
+        let all: Vec<usize> = ranked.iter().map(Vec::len).collect();
+        if !beats(&all) {
+            return false;
+        }
+        if ranked.len() < 2 || !loose.is_empty() {
+            return true;
+        }
+        // Several families share the slots. A set takes some of them from each, so it is
+        // bounded by the best ranks of each family for its share; when no way of sharing
+        // the slots out can win, none of the sets can.
+        let total = slots.min(all.iter().sum());
+        let mut splits = Vec::new();
+        shares(&all, total, &mut Vec::new(), &mut splits);
+        if splits.len() > MAX_SPLITS {
+            return true;
+        }
+        splits.iter().any(|taken| beats(taken))
+    }
+}
+
+/// Every way to share `left` slots out among families that have `most[f]` ranks each.
+fn shares(most: &[usize], left: usize, taken: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+    let Some((&first, rest)) = most.split_first() else {
+        if left == 0 {
+            out.push(taken.clone());
+        }
+        return;
+    };
+    let later: usize = rest.iter().sum();
+    for n in left.saturating_sub(later)..=first.min(left) {
+        taken.push(n);
+        shares(rest, left - n, taken, out);
+        taken.pop();
     }
 }
 
@@ -505,6 +562,28 @@ mod tests {
             price,
             copies,
         }
+    }
+
+    #[test]
+    fn shares_give_every_slot_to_a_family() {
+        let split = |most: &[usize], slots| {
+            let mut out = Vec::new();
+            shares(most, slots, &mut Vec::new(), &mut out);
+            out
+        };
+        // Two families with ranks to spare: one way more than there are slots.
+        assert_eq!(
+            split(&[3, 3], 3),
+            vec![vec![0, 3], vec![1, 2], vec![2, 1], vec![3, 0]]
+        );
+        // A family short of ranks takes no more than it has.
+        assert_eq!(split(&[1, 3], 3), vec![vec![0, 3], vec![1, 2]]);
+        assert_eq!(split(&[2, 1], 3), vec![vec![2, 1]]);
+        assert_eq!(
+            split(&[1, 1, 2], 2),
+            vec![vec![0, 0, 2], vec![0, 1, 1], vec![1, 0, 1], vec![1, 1, 0]]
+        );
+        assert_eq!(split(&[4], 2), vec![vec![2]]);
     }
 
     #[test]
