@@ -8,8 +8,9 @@
 //!
 //! It searches in stages: each stage adds one module or rig to the best few sets of the stage
 //! before, and sets that do not fit the CPU, powergrid, calibration or budget are dropped.
-//! If that left sets unexplored, the stacking formula can improve the incumbent. Only a
-//! complete engine search (the stages themselves or [`exact`]) certifies the winner.
+//! If that left sets unexplored, the stacking formula goes through all of them. Where the
+//! engine bears the formula out ([`formula`]) that certifies the winner; otherwise it can
+//! only improve the incumbent, and a complete engine search ([`exact`]) is what certifies.
 //!
 //! Ported from EFA's fitting wizard, which this stays close to on purpose: a fix there is a
 //! fix here.
@@ -983,11 +984,12 @@ pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: u
     all.sort_by(Outcome::best_first);
     let mut proven = exhaustive && !progress.stopped();
     if !proven && !progress.stopped() {
-        let score = all.first().map_or(0.0, |o| o.score);
-        if let Some(found) = formula::search(&bench, problem, progress, score) {
+        let formula = formula::search(&bench, problem, progress, all.first());
+        if let Some(found) = formula.better {
             all.insert(0, found);
         }
-        if !progress.stopped() {
+        proven = formula.proven;
+        if !proven && !progress.stopped() {
             let (better, done) = exact::prove(&bench, problem, progress, all.first());
             if let Some(found) = better {
                 all.insert(0, found);
@@ -1406,6 +1408,19 @@ Hobgoblin II x5
             }
             assert!(expected.0 > 0.0);
 
+            // The formula has a term for the guns and one for the drones, and finds the same
+            // damage with nothing to start from.
+            // The formula has a term for the guns and one for the drones; the engine bears
+            // it out, so it proves the same set with nothing to start from.
+            let formula = formula::search(&bench, &problem, &Progress::default(), None);
+            assert!(formula.proven, "{choices:?}");
+            let best = formula.better.expect("a set that fits");
+            assert!(
+                (best.score - expected.0).abs() < 1e-9,
+                "{choices:?} {best:?} {expected:?}"
+            );
+            assert_eq!(best.price, expected.1, "{choices:?}");
+
             let (winner, proven) = exact::prove(&bench, &problem, &Progress::default(), None);
             assert!(proven);
             let found = optimise(&sim.engine, &problem, &Progress::default(), 8);
@@ -1417,6 +1432,77 @@ Hobgoblin II x5
                 );
                 assert_eq!(best.price, expected.1, "{choices:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_engine_reports_what_a_damage_module_changes() {
+        use crate::fitting::{
+            Simulator, eft,
+            engine::{AttrKey, Scaling},
+        };
+        use std::path::Path;
+
+        let sim = Simulator::load(Path::new("tests/fixtures/fitting/sde"), None).unwrap();
+        let fit = eft::parse(
+            &sim.catalog,
+            "[Vargur, Report]
+Gyrostabilizer II
+Damage Control II
+
+800mm Repeating Cannon II, Hail L
+800mm Repeating Cannon II, Hail L
+",
+        )
+        .unwrap()
+        .fit;
+        let gyro = sim.catalog.find("Gyrostabilizer II").unwrap().id;
+        let damage = sim.catalog.attr_by_name("damageMultiplier").unwrap();
+        let speed = sim.catalog.attr_by_name("speedMultiplier").unwrap();
+        let bonus = |a| sim.catalog.attr(gyro, a).unwrap();
+        let mut bench = sim.engine.damage_bench(&fit).unwrap();
+
+        // A second gyrostabilizer, in the first free low slot: both its bonuses on both
+        // cannons, in their stacking chains, at the strength its attributes have.
+        let free = fit.rack(SLOT).len();
+        let changes = bench.influence(SLOT, free, &Module::new(&sim.catalog, gyro), None);
+        let through = |a: i32| -> Vec<_> {
+            changes
+                .iter()
+                .filter(|c| c.sources == [Some(AttrKey::Game(a))])
+                .collect()
+        };
+        assert_eq!(changes.len(), 4);
+        for a in [damage, speed] {
+            let found = through(a);
+            assert_eq!(found.len(), 2, "{changes:?}");
+            assert_ne!(found[0].item, found[1].item);
+            assert_eq!(found[0].attr, found[1].attr);
+            for change in found {
+                assert_eq!(change.scaling, Some(Scaling::Multiply));
+                assert_eq!(change.multiplier(), Some(bonus(a)));
+                assert!(change.stacked && !change.weakened);
+            }
+        }
+        assert_eq!(through(damage)[0].attr, AttrKey::Game(damage));
+
+        // Looked for on one cannon only, it is found there only.
+        let one = HashSet::from([changes[0].item]);
+        let narrowed = bench.influence(SLOT, free, &Module::new(&sim.catalog, gyro), Some(&one));
+        assert_eq!(narrowed.len(), 2);
+        assert!(narrowed.iter().all(|c| c.item == changes[0].item));
+
+        // Without it, the fitted gyrostabilizer is what is in those chains.
+        let stacked = bench.stacked(&[]);
+        for a in [damage, speed] {
+            let target = through(a)[0];
+            let there: Vec<_> = stacked
+                .iter()
+                .filter(|c| c.item == target.item && c.attr == target.attr)
+                .collect();
+            assert_eq!(there.len(), 1, "{stacked:?}");
+            assert_eq!(there[0].multiplier(), Some(bonus(a)));
+            assert!(there[0].sources.is_empty());
         }
     }
 
