@@ -605,6 +605,12 @@
               options.powergrid === 'ignored',
               (on) => (options.powergrid = on ? 'ignored' : 'ship'),
             )}
+            {@render check(
+              'fitting-drones',
+              t('fitting.solver.ignoreDrones'),
+              !options.drones,
+              (on) => (options.drones = !on),
+            )}
             {#if ignored.length > 0}
               <div class="mt-2 border-t border-border pt-2">
                 <div class="mb-1 flex items-center justify-between">

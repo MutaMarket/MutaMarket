@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use super::data::{Catalog, Kind, Slot, TypeId};
-use super::fit::{DroneStack, Fit, MAX_EXTRA, MAX_RACK, Module, ModuleState, Mutation, extra_line};
+use super::fit::{Fit, MAX_EXTRA, MAX_RACK, Module, ModuleState, Mutation, extra_line};
 
 /// pyfa writes "/offline", the game "/OFFLINE"; either reads.
 const OFFLINE: &str = "/OFFLINE";
@@ -234,7 +234,7 @@ pub fn parse(catalog: &Catalog, text: &str) -> Result<Parsed, ParseError> {
             continue;
         };
         match (item.kind, count) {
-            (Kind::Drone, Some(n)) => fit.drones.push(DroneStack::new(item.id, n, 0)),
+            (Kind::Drone, Some(n)) => fit.add_drones(item.id, n, 0),
             // Anything else with an amount sits in the cargo hold.
             (_, Some(_)) => carry(&mut fit),
             (Kind::Module(slot @ (Slot::High | Slot::Mid | Slot::Low)), None) => {

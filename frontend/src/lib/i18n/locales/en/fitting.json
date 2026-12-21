@@ -65,6 +65,7 @@
     "refit": "Replace the fitted damage modules",
     "ignoreCpu": "Ignore CPU",
     "ignorePowergrid": "Ignore powergrid",
+    "ignoreDrones": "Ignore drone damage",
     "solve": "Find the best modules",
     "solving": "Searching...",
     "ownedFitted": "Include modules fitted to a ship",

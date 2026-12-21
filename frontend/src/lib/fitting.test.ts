@@ -111,6 +111,7 @@ describe('solveBody', () => {
       owned: true,
       ownedAssetSafety: true,
       cpu: 'ignored' as const,
+      drones: false,
     };
     const ignored = [{ id: 1047, name: 'Abyssal Gyrostabilizer' }];
     expect(solveBody(fit(), { ...options, tiers: [...options.tiers] }, ignored)).toEqual({
@@ -128,6 +129,7 @@ describe('solveBody', () => {
       budget: { each: 750_000_000, total: null },
       refit: true,
       limits: { cpu: 'ignored', powergrid: 'ship' },
+      drones: false,
     });
   });
 
@@ -145,6 +147,7 @@ describe('solveBody', () => {
       refit: true,
       cpu: 'ship',
       powergrid: 'ship',
+      drones: true,
     });
   });
 });

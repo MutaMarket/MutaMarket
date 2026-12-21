@@ -337,6 +337,10 @@ fn refit_default() -> bool {
     true
 }
 
+fn drones_default() -> bool {
+    true
+}
+
 #[derive(Deserialize)]
 pub struct SolveRequest {
     fit: FitView,
@@ -353,6 +357,11 @@ pub struct SolveRequest {
     refit: bool,
     #[serde(default)]
     limits: LimitsRequest,
+    /// Count the damage of the drones in space. Without it the search
+    /// is for the weapons alone: the drones stay on the fit, but
+    /// neither they nor what only helps them are part of its numbers.
+    #[serde(default = "drones_default")]
+    drones: bool,
 }
 
 impl SolveRequest {
@@ -479,9 +488,19 @@ pub async fn solve(
     };
     let choices = request.choices();
     let sources = request.abyssals.clone();
+    let drones = request.drones;
     let fit = match request.fit.into_fit(&simulator.catalog) {
         Ok(fit) => Arc::new(fit),
         Err(error) => return fit_error(&error),
+    };
+    // What the search works on: the fit, its drones recalled when their
+    // damage is not to count.
+    let searched = if drones {
+        Arc::clone(&fit)
+    } else {
+        let mut recalled = Fit::clone(&fit);
+        recalled.recall_drones();
+        Arc::new(recalled)
     };
     let viewer = if sources.owned {
         match super::support::viewer(&state.pool, &headers).await {
@@ -496,7 +515,7 @@ pub async fn solve(
     let _permit = state.fitting.solve_permit().await;
 
     let wanted = {
-        let (simulator, fit) = (Arc::clone(&simulator), Arc::clone(&fit));
+        let (simulator, fit) = (Arc::clone(&simulator), Arc::clone(&searched));
         tokio::task::spawn_blocking(move || wanted(&simulator, &fit, &choices)).await
     };
     let Ok(Some(wanted)) = wanted else {
@@ -531,7 +550,9 @@ pub async fn solve(
 
     let facts = wanted.facts;
     let response = tokio::task::spawn_blocking(move || {
-        search(&simulator, &fit, &facts, &choices, &prices, &listings)
+        search(
+            &simulator, &searched, &fit, &facts, &choices, &prices, &listings,
+        )
     })
     .await;
     match response {
@@ -572,10 +593,14 @@ fn wanted(simulator: &Simulator, fit: &Fit, choices: &Choices) -> Option<Wanted>
     })
 }
 
-/// The search itself, and its answer.
+/// The search itself, and its answer. `fit` is what is searched and
+/// `sent` the fit as it came, which is the same unless the drones were
+/// recalled for the search: the sets go back on the fit with its drones
+/// as they were.
 fn search(
     simulator: &Simulator,
     fit: &Fit,
+    sent: &Fit,
     facts: &Facts,
     choices: &Choices,
     prices: &Prices,
@@ -603,6 +628,7 @@ fn search(
         .map(|outcome| {
             let mut fitted = problem.fit.clone();
             solver::apply(&mut fitted, &outcome.change(&problem, catalog));
+            fitted.drones.clone_from(&sent.drones);
             Some(OutcomeView {
                 dps: outcome.numbers.dps,
                 volley: outcome.numbers.volley,

@@ -91,6 +91,7 @@ const BURST_AERATOR_I: i64 = 26046;
 const BURST_AERATOR_II: i64 = 26430;
 const COLLISION_ACCELERATOR_I: i64 = 26048;
 const DAMAGE_CONTROL_II: i64 = 2048;
+const WARRIOR_II: i64 = 2488;
 
 /// Meta groups: an abyssal module's is its base type's.
 const TECH_II: i64 = 2;
@@ -573,6 +574,48 @@ async fn guns_pasted_empty_are_loaded_with_what_hits_hardest() {
     assert_eq!(edited["fit"]["high"][0]["charge"], Value::Null);
 }
 
+/// Drones as pyfa writes abyssal ones: a line each, with a plain stack
+/// of another type between them.
+const VARGUR_DRONE_LINES: &str = "[Vargur, Drones]
+
+Hobgoblin II x1
+Warrior II x3
+Hobgoblin II x1
+Hobgoblin II x2
+";
+
+#[tokio::test]
+async fn drones_of_one_type_make_one_stack() {
+    let (pool, _db) = crate::common::db::fresh().await;
+    let app = router(pool).await;
+    let hobgoblins = |count: u32, active: u32| json!({ "type": { "id": 2456, "name": "Hobgoblin II" }, "count": count, "active": active });
+    let warriors = |count: u32, active: u32| json!({ "type": { "id": WARRIOR_II, "name": "Warrior II" }, "count": count, "active": active });
+
+    // The page tells the stacks apart by their type, so a type listed
+    // on several lines comes back as one stack, where it first stood.
+    let pasted = simulate(&app, VARGUR_DRONE_LINES).await;
+    assert_eq!(
+        pasted["fit"]["drones"],
+        json!([hobgoblins(4, 4), warriors(3, 1)])
+    );
+    assert!(
+        pasted["eft"]
+            .as_str()
+            .expect("eft")
+            .contains("\n\nHobgoblin II x4\nWarrior II x3\n")
+    );
+
+    // The same for a fit sent as it is: counts and launched drones add up.
+    let mut fit = pasted["fit"].clone();
+    fit["drones"] = json!([hobgoblins(2, 1), warriors(3, 0), hobgoblins(3, 2)]);
+    let (status, body) = post(&app, "/api/fitting/fit", json!({ "fit": fit })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["fit"]["drones"],
+        json!([hobgoblins(5, 3), warriors(3, 0)])
+    );
+}
+
 #[tokio::test]
 async fn the_fit_the_page_sends_back_reads_the_same() {
     let (pool, _db) = crate::common::db::fresh().await;
@@ -1011,6 +1054,61 @@ async fn the_solver_keeps_to_the_tiers_and_slots_it_is_given() {
         body,
         json!({ "message": "That is no ship the simulator knows." })
     );
+}
+
+#[tokio::test]
+async fn the_solver_can_leave_the_drones_out() {
+    let (pool, _db) = crate::common::db::fresh().await;
+    let app = router(pool).await;
+    let pasted = simulate(&app, VARGUR).await;
+    let fit = pasted["fit"].clone();
+    let damage = &pasted["stats"]["damage"];
+    assert!(damage["drone_dps"].as_f64() > Some(0.0));
+    let solve = |drones: Option<bool>| {
+        let mut body = json!({ "fit": fit, "tiers": ["t2"] });
+        if let Some(drones) = drones {
+            body["drones"] = json!(drones);
+        }
+        let app = app.clone();
+        async move { post(&app, "/api/fitting/solve", body).await.1 }
+    };
+
+    // Counted unless asked otherwise: the Drone Damage Amplifier II is
+    // tried beside the Gyrostabilizer II and the two projectile rigs.
+    for counted in [solve(None).await, solve(Some(true)).await] {
+        assert_eq!(counted["candidates"], 4);
+        assert_eq!(counted["before"]["dps"], damage["dps"]);
+    }
+
+    // Left out, the search is for the guns alone: nothing is tried for
+    // the Hobgoblins and the numbers are the weapons', while the fit
+    // that comes back still has its drones in space.
+    let alone = solve(Some(false)).await;
+    assert_eq!(alone["candidates"], 3);
+    assert_eq!(alone["proven"], true);
+    assert_eq!(alone["before"]["dps"], damage["weapon_dps"]);
+    let best = &alone["outcomes"][0];
+    assert_eq!(pick_types(&best["modules"]), [GYROSTABILIZER_II; 4]);
+    assert_eq!(best["fit"]["drones"], fit["drones"]);
+    assert_eq!(
+        fit["drones"],
+        json!([{ "type": { "id": 2456, "name": "Hobgoblin II" }, "count": 5, "active": 5 }])
+    );
+    assert!(
+        best["eft"]
+            .as_str()
+            .expect("eft")
+            .contains("\nHobgoblin II x5\n")
+    );
+    // The set's damage is the guns' with the set on.
+    let (_, fitted) = post(&app, "/api/fitting/fit", json!({ "fit": best["fit"] })).await;
+    assert_close(
+        &best["dps"],
+        fitted["stats"]["damage"]["weapon_dps"]
+            .as_f64()
+            .expect("weapon dps"),
+    );
+    assert!(fitted["stats"]["damage"]["drone_dps"].as_f64() > Some(0.0));
 }
 
 #[tokio::test]

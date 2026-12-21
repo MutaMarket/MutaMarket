@@ -65,6 +65,7 @@
     "refit": "Vorhandene Schadensmodule ersetzen",
     "ignoreCpu": "CPU ignorieren",
     "ignorePowergrid": "Powergrid ignorieren",
+    "ignoreDrones": "Drohnenschaden ignorieren",
     "solve": "Beste Module finden",
     "solving": "Suche läuft...",
     "ownedFitted": "Auf Schiffen gefittete Module einbeziehen",
