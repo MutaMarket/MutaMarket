@@ -191,6 +191,23 @@ impl Fit {
         }
     }
 
+    /// Adds drones onto the stack of their type, or as a new stack when
+    /// there is none. A fit lists a type once: pyfa writes every abyssal
+    /// drone on a line of its own, and the page tells the stacks apart
+    /// by their type.
+    pub fn add_drones(&mut self, type_id: TypeId, count: u32, active: u32) {
+        match self.drones.iter_mut().find(|s| s.type_id == type_id) {
+            Some(stack) => {
+                *stack = DroneStack::new(
+                    type_id,
+                    stack.count.saturating_add(count),
+                    stack.active.saturating_add(active),
+                );
+            }
+            None => self.drones.push(DroneStack::new(type_id, count, active)),
+        }
+    }
+
     /// Launches drones in the order they are listed, up to what can be
     /// in space.
     pub fn launch_drones(&mut self) {

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::data::{Catalog, Kind, Slot, TypeId};
 use super::engine::{Resource, Slots, Stats};
-use super::fit::{DroneStack, Fit, MAX_EXTRA, MAX_RACK, Module, ModuleState, Mutation, extra_line};
+use super::fit::{Fit, MAX_EXTRA, MAX_RACK, Module, ModuleState, Mutation, extra_line};
 
 /// The most stacks of drones a fit is read with.
 const MAX_DRONE_STACKS: usize = 16;
@@ -198,7 +198,8 @@ impl FitView {
                 })
                 .collect::<Result<Vec<_>, _>>()
         };
-        Ok(Fit {
+        let drones = self.drones;
+        let mut fit = Fit {
             name: self.name.chars().take(MAX_NAME_LENGTH).collect(),
             ship: Some(self.ship.id),
             high: rack(self.high, Slot::High)?,
@@ -217,15 +218,7 @@ impl FitView {
                 })
                 .collect::<Result<_, _>>()?,
             subsystems: of_kind(self.subsystems, Kind::Module(Slot::Subsystem))?,
-            drones: self
-                .drones
-                .into_iter()
-                .map(|stack| {
-                    (kind(stack.kind.id) == Some(Kind::Drone))
-                        .then(|| DroneStack::new(stack.kind.id, stack.count, stack.active))
-                        .ok_or(FitError::Misplaced(stack.kind.id))
-                })
-                .collect::<Result<_, _>>()?,
+            drones: Vec::new(),
             implants: of_kind(self.implants, Kind::Implant)?,
             boosters: of_kind(self.boosters, Kind::Booster)?,
             // What would not read back as a carried line is dropped.
@@ -235,7 +228,14 @@ impl FitView {
                 .map(String::as_str)
                 .filter_map(extra_line)
                 .collect(),
-        })
+        };
+        for stack in drones {
+            if kind(stack.kind.id) != Some(Kind::Drone) {
+                return Err(FitError::Misplaced(stack.kind.id));
+            }
+            fit.add_drones(stack.kind.id, stack.count, stack.active);
+        }
+        Ok(fit)
     }
 }
 
