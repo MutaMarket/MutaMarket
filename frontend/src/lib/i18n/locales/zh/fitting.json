@@ -65,6 +65,7 @@
     "refit": "替换已装配的伤害模块",
     "ignoreCpu": "忽略 CPU",
     "ignorePowergrid": "忽略能量栅格",
+    "ignoreDrones": "忽略无人机伤害",
     "solve": "寻找最佳模块",
     "solving": "搜索中...",
     "ownedFitted": "包括已装配在舰船上的模块",

@@ -1057,6 +1057,61 @@ async fn the_solver_keeps_to_the_tiers_and_slots_it_is_given() {
 }
 
 #[tokio::test]
+async fn the_solver_can_leave_the_drones_out() {
+    let (pool, _db) = crate::common::db::fresh().await;
+    let app = router(pool).await;
+    let pasted = simulate(&app, VARGUR).await;
+    let fit = pasted["fit"].clone();
+    let damage = &pasted["stats"]["damage"];
+    assert!(damage["drone_dps"].as_f64() > Some(0.0));
+    let solve = |drones: Option<bool>| {
+        let mut body = json!({ "fit": fit, "tiers": ["t2"] });
+        if let Some(drones) = drones {
+            body["drones"] = json!(drones);
+        }
+        let app = app.clone();
+        async move { post(&app, "/api/fitting/solve", body).await.1 }
+    };
+
+    // Counted unless asked otherwise: the Drone Damage Amplifier II is
+    // tried beside the Gyrostabilizer II and the two projectile rigs.
+    for counted in [solve(None).await, solve(Some(true)).await] {
+        assert_eq!(counted["candidates"], 4);
+        assert_eq!(counted["before"]["dps"], damage["dps"]);
+    }
+
+    // Left out, the search is for the guns alone: nothing is tried for
+    // the Hobgoblins and the numbers are the weapons', while the fit
+    // that comes back still has its drones in space.
+    let alone = solve(Some(false)).await;
+    assert_eq!(alone["candidates"], 3);
+    assert_eq!(alone["proven"], true);
+    assert_eq!(alone["before"]["dps"], damage["weapon_dps"]);
+    let best = &alone["outcomes"][0];
+    assert_eq!(pick_types(&best["modules"]), [GYROSTABILIZER_II; 4]);
+    assert_eq!(best["fit"]["drones"], fit["drones"]);
+    assert_eq!(
+        fit["drones"],
+        json!([{ "type": { "id": 2456, "name": "Hobgoblin II" }, "count": 5, "active": 5 }])
+    );
+    assert!(
+        best["eft"]
+            .as_str()
+            .expect("eft")
+            .contains("\nHobgoblin II x5\n")
+    );
+    // The set's damage is the guns' with the set on.
+    let (_, fitted) = post(&app, "/api/fitting/fit", json!({ "fit": best["fit"] })).await;
+    assert_close(
+        &best["dps"],
+        fitted["stats"]["damage"]["weapon_dps"]
+            .as_f64()
+            .expect("weapon dps"),
+    );
+    assert!(fitted["stats"]["damage"]["drone_dps"].as_f64() > Some(0.0));
+}
+
+#[tokio::test]
 async fn a_set_that_cannot_take_another_rig_stays_in_the_running() {
     let (pool, _db) = crate::common::db::fresh().await;
     let app = router(pool).await;

@@ -208,6 +208,13 @@ impl Fit {
         }
     }
 
+    /// Takes every drone out of space, so none of them does damage.
+    pub fn recall_drones(&mut self) {
+        for stack in &mut self.drones {
+            stack.active = 0;
+        }
+    }
+
     /// Launches drones in the order they are listed, up to what can be
     /// in space.
     pub fn launch_drones(&mut self) {

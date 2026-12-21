@@ -160,6 +160,8 @@ export interface SolveOptions {
   refit: boolean;
   cpu: Limit;
   powergrid: Limit;
+  /** Count the drones' damage; without it the search is for the weapons alone. */
+  drones: boolean;
 }
 
 export function defaultSolveOptions(): SolveOptions {
@@ -176,6 +178,7 @@ export function defaultSolveOptions(): SolveOptions {
     refit: true,
     cpu: 'ship',
     powergrid: 'ship',
+    drones: true,
   };
 }
 
@@ -252,6 +255,7 @@ export function solveBody(fit: Fit, options: SolveOptions, ignored: Ignored[] = 
     budget: { each: iskBudget(options.budgetEach), total: iskBudget(options.budgetTotal) },
     refit: options.refit,
     limits: { cpu: options.cpu, powergrid: options.powergrid },
+    drones: options.drones,
   };
 }
 
