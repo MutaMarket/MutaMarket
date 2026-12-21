@@ -65,6 +65,9 @@ syntect = { version = "5.3.0", default-features = false, features = ["default-sy
 rc = { package = "refine-core", git = "https://github.com/DarkFenX/refine", rev = "2f816366c1ef2a33cef7d18ecb142f5f2eb30530" }
 redh = { package = "refine-edh", git = "https://github.com/DarkFenX/refine", rev = "2f816366c1ef2a33cef7d18ecb142f5f2eb30530", features = ["sde-fs"] }
 radc = { package = "refine-adc", git = "https://github.com/DarkFenX/refine", rev = "2f816366c1ef2a33cef7d18ecb142f5f2eb30530", features = ["postcard-zfs"] }
+# refine hands out a fit's items through this crate's lending iterator, whose trait has to
+# be in scope to walk them. Keep it at the version refine resolves to.
+lender = "0.8"
 
 [dev-dependencies]
 http-body-util = "0.1"

@@ -3,10 +3,12 @@
 //! a pilot with every skill at five, so nothing of one request is left
 //! for the next.
 
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
+use lender::Lender;
 use rc::{
-    AddMode, AttrId, EveAttrId, ItemTypeId, MinionState, ModRack, SkillLevel, SolOwned, Src,
+    AddMode, AttrId, EveAttrId, ItemCommon, ItemTypeId, MinionState, ModRack, SkillLevel, SolOwned,
+    Src,
     stats::{
         StatCritOptions, StatDmgEntry, StatDmgItemKinds, StatResource, StatSlot, StatTimeOptions,
         StatTimeOptionsBurst,
@@ -136,6 +138,77 @@ impl DamageProbe {
             .all(|r| !r.is_over())
     }
 }
+
+/// An item of a bench's fit, or a charge in one, as the engine numbers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ItemKey(rc::ItemId);
+
+#[cfg(test)]
+impl ItemKey {
+    /// The key of the item the engine gave this number.
+    pub(crate) fn numbered(number: u32) -> Self {
+        Self(number.to_string().parse().expect("an item number"))
+    }
+}
+
+/// An attribute as the engine knows it: one of the game's, or one of the engine's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum AttrKey {
+    Game(i32),
+    Engine(i32),
+}
+
+impl AttrKey {
+    fn of(id: AttrId) -> Self {
+        match id {
+            AttrId::Eve(id) => Self::Game(id.into_i32()),
+            AttrId::Custom(id) => Self::Engine(id.into_i32()),
+        }
+    }
+}
+
+/// How a modification changes an attribute, for those that scale it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scaling {
+    /// Times the strength.
+    Multiply,
+    /// Divided by the strength.
+    Divide,
+    /// Plus the strength in percent.
+    Percent,
+}
+
+/// One change the engine made to an attribute of an item, as it reports it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Modification {
+    pub item: ItemKey,
+    pub attr: AttrKey,
+    /// None for a change that does not scale the attribute.
+    pub scaling: Option<Scaling>,
+    /// The strength it came with, before any stacking penalty.
+    pub strength: f64,
+    /// Whether it is in the attribute's stacking chain.
+    pub stacked: bool,
+    /// Whether range or a resistance weakened it.
+    pub weakened: bool,
+    /// The attributes of the module asked about that it comes from; empty when it comes
+    /// from elsewhere.
+    pub sources: Vec<Option<AttrKey>>,
+}
+
+impl Modification {
+    /// The factor it scales the attribute by before any stacking penalty.
+    pub fn multiplier(&self) -> Option<f64> {
+        Some(match self.scaling? {
+            Scaling::Multiply => self.strength,
+            Scaling::Divide => 1.0 / self.strength,
+            Scaling::Percent => 1.0 + self.strength / PERCENT,
+        })
+    }
+}
+
+/// A strength in percent as a share.
+const PERCENT: f64 = 100.0;
 
 /// A fit built once to try damage modules on: modules go into its free
 /// rack positions and rigs into its free rig slots, one set at a time,
@@ -321,6 +394,108 @@ impl DamageBench {
             calibration: resource(s.get_stat_calibration()),
             dps: total(&damage.dps),
             volley: total(&damage.volley),
+        }
+    }
+}
+
+impl DamageBench {
+    /// What `module` does to the fit at a rack position: every change to another item's
+    /// attribute that the engine puts down to it, its charge's included. With `within`,
+    /// only those items are looked at.
+    pub fn influence(
+        &mut self,
+        slot: Slot,
+        position: usize,
+        module: &Module,
+        within: Option<&HashSet<ItemKey>>,
+    ) -> Vec<Modification> {
+        self.modifications(Some((slot, position, module)), &[], within)
+            .into_iter()
+            .filter(|m| !m.sources.is_empty())
+            .collect()
+    }
+
+    /// Every change in a stacking chain on the fit with `rigs` fitted and no module added.
+    pub fn stacked(&mut self, rigs: &[TypeId]) -> Vec<Modification> {
+        self.modifications(None, rigs, None)
+            .into_iter()
+            .filter(|m| m.stacked)
+            .collect()
+    }
+
+    /// The changes to every attribute of every item of the fit and of the charges in its
+    /// modules, with `module` put on and `rigs` fitted. The bench is left as it was.
+    fn modifications(
+        &mut self,
+        module: Option<(Slot, usize, &Module)>,
+        rigs: &[TypeId],
+        within: Option<&HashSet<ItemKey>>,
+    ) -> Vec<Modification> {
+        let mut tx = self.sol.begin_tx();
+        let Ok(mut f) = tx.get_fit(&self.fit_id) else {
+            return Vec::new();
+        };
+        let mut added = None;
+        if let Some((slot, i, module)) = module
+            && let Some(rack) = rack(slot)
+            && let Ok(module) = add_module(&mut f, rack, at(i), module)
+        {
+            added = Some(module.get_item_id());
+        }
+        for &rig in rigs {
+            f.add_rig(ItemTypeId::from_i32(rig));
+        }
+        let mut found = Vec::new();
+        let mut items = f.iter_items();
+        while let Some(mut item) = items.next() {
+            changes(&mut item, added, within, &mut found);
+            if let rc::Item::Module(module) = &mut item
+                && let Some(mut charge) = module.get_charge()
+            {
+                changes(&mut charge, added, within, &mut found);
+            }
+        }
+        found
+    }
+}
+
+/// Adds the changes to every attribute of `item` to `found`, unless it is the module `added`
+/// itself or not one of those `within`. Those that `added` is behind get its attributes as
+/// their sources.
+fn changes(
+    item: &mut impl ItemCommon,
+    added: Option<rc::ItemId>,
+    within: Option<&HashSet<ItemKey>>,
+    found: &mut Vec<Modification>,
+) {
+    let id = item.get_item_id();
+    if Some(id) == added || within.is_some_and(|items| !items.contains(&ItemKey(id))) {
+        return;
+    }
+    let Ok(attrs) = item.iter_modifiers() else {
+        return;
+    };
+    for (attr, modifications) in attrs {
+        for m in modifications {
+            found.push(Modification {
+                item: ItemKey(id),
+                attr: AttrKey::of(attr),
+                scaling: match m.op {
+                    rc::Op::PreMul | rc::Op::PostMul | rc::Op::ExtraMul => Some(Scaling::Multiply),
+                    rc::Op::PreDiv | rc::Op::PostDiv => Some(Scaling::Divide),
+                    rc::Op::PostPerc => Some(Scaling::Percent),
+                    _ => None,
+                },
+                strength: m.initial_str.into_f64(),
+                stacked: m.stacking_mult.is_some(),
+                weakened: m.range_mult.is_some() || m.resist_mult.is_some(),
+                sources: m
+                    .affectors
+                    .iter()
+                    .filter(|a| Some(a.item_id) == added)
+                    .map(|a| a.attr_id.map(AttrKey::of))
+                    .collect(),
+            });
         }
     }
 }
