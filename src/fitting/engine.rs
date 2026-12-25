@@ -7,11 +7,11 @@ use std::{collections::HashSet, path::Path};
 
 use lender::Lender;
 use rc::{
-    AddMode, AttrId, EveAttrId, ItemCommon, ItemTypeId, MinionState, ModRack, SkillLevel, SolOwned,
-    Src,
+    AddMode, AttrId, EveAttrId, ItemCommon, ItemTypeId, MinionState, ModuleRack, SkillLevel,
+    SolOwned, Src,
     stats::{
-        StatCritOptions, StatDmgEntry, StatDmgItemKinds, StatResource, StatSlot, StatTimeOptions,
-        StatTimeOptionsBurst,
+        StatCritOptions, StatCtlAffectors, StatDmgEntry, StatDmgItemKinds, StatResource,
+        StatSlotOrdered, StatSlotUnordered, StatTimeOptions, StatTimeOptionsBurst,
     },
 };
 
@@ -262,9 +262,9 @@ impl Engine {
             f.add_subsystem(ItemTypeId::from_i32(subsystem));
         }
         for (rack, modules) in [
-            (ModRack::High, &fit.high),
-            (ModRack::Mid, &fit.mid),
-            (ModRack::Low, &fit.low),
+            (ModuleRack::High, &fit.high),
+            (ModuleRack::Mid, &fit.mid),
+            (ModuleRack::Low, &fit.low),
         ] {
             for (i, module) in modules.iter().enumerate() {
                 let Some(module) = module else { continue };
@@ -274,7 +274,9 @@ impl Engine {
             }
         }
         for rig in fit.rigs.iter().flatten() {
-            f.add_rig(ItemTypeId::from_i32(*rig));
+            if let Err(error) = f.add_rig(AddMode::Equip, ItemTypeId::from_i32(*rig)) {
+                problems.push(format!("rig {rig}: {error}"));
+            }
         }
         for stack in &fit.drones {
             for i in 0..stack.count {
@@ -309,10 +311,10 @@ impl Engine {
             return stats;
         };
         let mut s = f.stats();
-        stats.high = slots(s.get_stat_high_slots());
-        stats.mid = slots(s.get_stat_mid_slots());
-        stats.low = slots(s.get_stat_low_slots());
-        stats.rig = slots(s.get_stat_rig_slots());
+        stats.high = rack_slots(s.get_stat_high_slots());
+        stats.mid = rack_slots(s.get_stat_mid_slots());
+        stats.low = rack_slots(s.get_stat_low_slots());
+        stats.rig = rack_slots(s.get_stat_rig_slots());
         stats.subsystem = slots(s.get_stat_subsystem_slots());
         stats.turret = slots(s.get_stat_turret_slots());
         stats.launcher = slots(s.get_stat_launcher_slots());
@@ -320,8 +322,8 @@ impl Engine {
         stats.cpu = resource(s.get_stat_cpu());
         stats.powergrid = resource(s.get_stat_powergrid());
         stats.calibration = resource(s.get_stat_calibration());
-        stats.drone_bandwidth = resource(s.get_stat_drone_bandwidth());
-        stats.drone_bay = resource(s.get_stat_drone_bay_volume());
+        stats.drone_bandwidth = resource(s.get_stat_drone_bandwidth(StatCtlAffectors::Unmodified));
+        stats.drone_bay = resource(s.get_stat_drone_bay());
         let all = s.get_stat_dmg(
             StatDmgItemKinds::default(),
             fully_spooled(),
@@ -378,7 +380,7 @@ impl DamageBench {
             let _ = add_module(&mut f, rack, at(i), module);
         }
         for &rig in rigs {
-            f.add_rig(ItemTypeId::from_i32(rig));
+            let _ = f.add_rig(AddMode::Equip, ItemTypeId::from_i32(rig));
         }
         let mut s = f.stats();
         // One question to the engine for both numbers: everything that
@@ -443,7 +445,7 @@ impl DamageBench {
             added = Some(module.get_item_id());
         }
         for &rig in rigs {
-            f.add_rig(ItemTypeId::from_i32(rig));
+            let _ = f.add_rig(AddMode::Equip, ItemTypeId::from_i32(rig));
         }
         let mut found = Vec::new();
         let mut items = f.iter_items();
@@ -472,7 +474,7 @@ fn changes(
     if Some(id) == added || within.is_some_and(|items| !items.contains(&ItemKey(id))) {
         return;
     }
-    let Ok(attrs) = item.iter_modifiers() else {
+    let Ok(attrs) = item.iter_all_modifiers() else {
         return;
     };
     for (attr, modifications) in attrs {
@@ -518,9 +520,17 @@ fn total(damage: &StatDmgEntry) -> f64 {
         + damage.explosive.into_f64()
 }
 
-fn slots(s: StatSlot) -> Slots {
+fn slots(s: StatSlotUnordered) -> Slots {
     Slots {
         used: s.used.into_u32(),
+        total: s.total.map(rc::Count::into_u32),
+    }
+}
+
+/// Slots with positions: a gap before the last fitted item counts as used.
+fn rack_slots(s: StatSlotOrdered) -> Slots {
+    Slots {
+        used: s.used_max.into_u32(),
         total: s.total.map(rc::Count::into_u32),
     }
 }
@@ -533,25 +543,25 @@ fn resource(r: StatResource) -> Resource {
 }
 
 /// The rack a module of this slot goes in; None for rigs and subsystems.
-fn rack(slot: Slot) -> Option<ModRack> {
+fn rack(slot: Slot) -> Option<ModuleRack> {
     match slot {
-        Slot::High => Some(ModRack::High),
-        Slot::Mid => Some(ModRack::Mid),
-        Slot::Low => Some(ModRack::Low),
+        Slot::High => Some(ModuleRack::High),
+        Slot::Mid => Some(ModuleRack::Mid),
+        Slot::Low => Some(ModuleRack::Low),
         Slot::Rig | Slot::Subsystem => None,
     }
 }
 
 /// The rack position a module goes to.
 fn at(position: usize) -> AddMode {
-    AddMode::Replace(rc::RackPos::from_usize_clamped(position))
+    AddMode::Replace(rc::OrderedPos::from_usize_clamped(position))
 }
 
 /// Adds a module at a rack position: the base item, mutated, with its
 /// charge.
 fn add_module<'a>(
     f: &'a mut rc::Fit<'_>,
-    rack: ModRack,
+    rack: ModuleRack,
     mode: AddMode,
     m: &Module,
 ) -> Result<rc::Module<'a>, rc::err::ModuleAddError> {

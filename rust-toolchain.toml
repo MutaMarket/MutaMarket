@@ -2,5 +2,5 @@
 # whole crate builds on the nightly its pinned commit was developed
 # against. Bump deliberately together with the refine revision.
 [toolchain]
-channel = "nightly-2026-11-05"
+channel = "nightly-2026-12-09"
 components = ["rustfmt", "clippy"]
