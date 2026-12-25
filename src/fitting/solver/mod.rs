@@ -12,14 +12,10 @@
 pub mod damage;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Instant;
 
 use super::data::{Catalog, ItemType, Slot, TypeId, attr};
 use super::engine::Engine;
 use super::fit::{Fit, Module};
-
-pub use super::engine::{Limit, Limits};
 
 /// Meta groups, as the market's buttons name them.
 mod meta {
@@ -311,52 +307,6 @@ impl<'a> Setup<'a> {
             found.push(self.usual(base));
         }
         found
-    }
-
-    /// A type's base attribute, zero when it has none.
-    fn attr(&self, id: TypeId, attr: i32) -> f64 {
-        self.catalog.attr(id, attr).unwrap_or(0.0)
-    }
-}
-
-/// How far a search is, and when it has to stop: it can be called off,
-/// which leaves nothing, or run out of time, which leaves the best it
-/// found so far, unproven.
-#[derive(Debug, Default)]
-pub struct Progress {
-    done: AtomicUsize,
-    total: AtomicUsize,
-    cancel: AtomicBool,
-    /// When the search runs out of time.
-    deadline: Option<Instant>,
-}
-
-impl Progress {
-    /// A search that stops looking at `deadline`.
-    pub fn until(deadline: Instant) -> Self {
-        Self {
-            deadline: Some(deadline),
-            ..Self::default()
-        }
-    }
-
-    /// Roughly how much of the search is done, 0 to 1.
-    pub fn fraction(&self) -> f32 {
-        let total = self.total.load(Ordering::Relaxed).max(1);
-        (self.done.load(Ordering::Relaxed) as f32 / total as f32).min(1.0)
-    }
-
-    pub fn cancel(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-
-    pub fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
-    }
-
-    /// Whether the search has to stop: called off, or out of time.
-    pub fn stopped(&self) -> bool {
-        self.cancelled() || self.deadline.is_some_and(|at| Instant::now() >= at)
     }
 }
 

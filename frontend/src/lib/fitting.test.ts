@@ -110,13 +110,11 @@ describe('solveBody', () => {
       budgetTotal: ' ',
       owned: true,
       ownedAssetSafety: true,
-      cpu: 'ignored' as const,
       drones: false,
     };
     const ignored = [{ id: 1047, name: 'Abyssal Gyrostabilizer' }];
     expect(solveBody(fit(), { ...options, tiers: [...options.tiers] }, ignored)).toEqual({
       fit: fit(),
-      goal: 'dps',
       tiers: ['t2', 'officer'],
       abyssals: {
         contracts: true,
@@ -128,14 +126,12 @@ describe('solveBody', () => {
       },
       budget: { each: 750_000_000, total: null },
       refit: true,
-      limits: { cpu: 'ignored', powergrid: 'ship' },
       drones: false,
     });
   });
 
   it('starts with every tier, contracts on and no budget', () => {
     expect(defaultSolveOptions()).toEqual({
-      goal: 'dps',
       tiers: ['t1', 'meta', 't2', 'faction', 'storyline', 'deadspace', 'officer', 't2_rigs'],
       contracts: true,
       owned: false,
@@ -145,8 +141,6 @@ describe('solveBody', () => {
       budgetEach: '',
       budgetTotal: '',
       refit: true,
-      cpu: 'ship',
-      powergrid: 'ship',
       drones: true,
     });
   });

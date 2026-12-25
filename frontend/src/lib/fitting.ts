@@ -91,7 +91,6 @@ export interface Pick {
 
 export interface Outcome {
   dps: number;
-  volley: number;
   cpu: Resource;
   powergrid: Resource;
   calibration: Resource;
@@ -106,11 +105,9 @@ export interface Outcome {
 }
 
 export interface Solution {
-  before: { dps: number; volley: number };
+  before: { dps: number };
+  /** The best set, then cheaper ones, each the best at its price. */
   outcomes: Outcome[];
-  /** Whether the first outcome is proven to be the best there is. */
-  proven: boolean;
-  rejected: { cpu: number; powergrid: number; calibration: number; budget: number };
   candidates: number;
   abyssals_seen: number;
 }
@@ -139,12 +136,7 @@ export const SEARCH_TIERS = [
 ] as const;
 export type SearchTier = (typeof SEARCH_TIERS)[number];
 
-export type Goal = 'dps' | 'volley';
-/** Whether a resource holds a set back: what the ship has, or not at all. */
-export type Limit = 'ship' | 'ignored';
-
 export interface SolveOptions {
-  goal: Goal;
   tiers: SearchTier[];
   contracts: boolean;
   owned: boolean;
@@ -158,15 +150,12 @@ export interface SolveOptions {
   budgetEach: string;
   budgetTotal: string;
   refit: boolean;
-  cpu: Limit;
-  powergrid: Limit;
   /** Count the drones' damage; without it the search is for the weapons alone. */
   drones: boolean;
 }
 
 export function defaultSolveOptions(): SolveOptions {
   return {
-    goal: 'dps',
     tiers: [...SEARCH_TIERS],
     contracts: true,
     owned: false,
@@ -176,8 +165,6 @@ export function defaultSolveOptions(): SolveOptions {
     budgetEach: '',
     budgetTotal: '',
     refit: true,
-    cpu: 'ship',
-    powergrid: 'ship',
     drones: true,
   };
 }
@@ -242,7 +229,6 @@ export function readIgnored(stored: string | null): Ignored[] {
 export function solveBody(fit: Fit, options: SolveOptions, ignored: Ignored[] = []) {
   return {
     fit,
-    goal: options.goal,
     tiers: SEARCH_TIERS.filter((tier) => options.tiers.includes(tier)),
     abyssals: {
       contracts: options.contracts,
@@ -254,7 +240,6 @@ export function solveBody(fit: Fit, options: SolveOptions, ignored: Ignored[] = 
     },
     budget: { each: iskBudget(options.budgetEach), total: iskBudget(options.budgetTotal) },
     refit: options.refit,
-    limits: { cpu: options.cpu, powergrid: options.powergrid },
     drones: options.drones,
   };
 }
@@ -295,7 +280,7 @@ export function gain(before: number, after: number): number {
   return before > 0 ? (after - before) / before : 0;
 }
 
-/** What each point gained costs: ISK per DPS (or per point of volley) over the fit as it was.
+/** What each point gained costs: ISK per DPS over the fit as it was.
  * Null when nothing is gained or nothing is priced. */
 export function pricePerPoint(price: number, before: number, after: number): number | null {
   return price > 0 && after > before ? price / (after - before) : null;

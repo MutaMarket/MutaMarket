@@ -39,11 +39,6 @@
   "solver": {
     "title": "伤害求解器",
     "subtitle": "用收益最高的伤害模块填满空闲的低槽和改装件槽。所有技能按 V 级计算。",
-    "goal": "目标",
-    "goals": {
-      "dps": "DPS",
-      "volley": "齐射伤害"
-    },
     "abyssals": "深渊模块",
     "contracts": "合同上在售的",
     "owned": "我自己的模块",
@@ -63,8 +58,6 @@
     "budgetTotal": "总价上限",
     "budgetHint": "设置预算后，没有已知价格的模块将被排除。",
     "refit": "替换已装配的伤害模块",
-    "ignoreCpu": "忽略 CPU",
-    "ignorePowergrid": "忽略能量栅格",
     "ignoreDrones": "忽略无人机伤害",
     "solve": "寻找最佳模块",
     "solving": "搜索中...",
@@ -82,7 +75,7 @@
     "none": "没有可装配的：在这些限制下没有空槽位能装伤害模块。",
     "summary": "已尝试 {candidates} 个模块和 {abyssals} 个深渊模块。",
     "proven": "第一组已被证明是最优的。",
-    "unproven": "搜索超时，可能存在更好的组合。",
+    "cheaperProven": "其余每个组合都是同价或更低价格下的最佳选择。",
     "use": "使用此装配",
     "owned": "已拥有",
     "noPrice": "无价格",
@@ -91,10 +84,7 @@
     "columns": {
       "gain": "提升",
       "price": "价格",
-      "per": {
-        "dps": "每点 DPS（百万 ISK）",
-        "volley": "每点齐射（百万 ISK）"
-      },
+      "perDps": "每点 DPS（百万 ISK）",
       "modules": "模块"
     },
     "expand": "显示或隐藏第 {number} 组的模块"

@@ -39,11 +39,6 @@
   "solver": {
     "title": "Schadensrechner",
     "subtitle": "Füllt die freien Low- und Rig-Slots mit den Schadensmodulen, die am meisten bringen. Alle Skills auf Stufe V.",
-    "goal": "Ziel",
-    "goals": {
-      "dps": "DPS",
-      "volley": "Volley"
-    },
     "abyssals": "Abyssal-Module",
     "contracts": "Auf Contracts zu kaufen",
     "owned": "Meine eigenen Module",
@@ -63,8 +58,6 @@
     "budgetTotal": "Maximal insgesamt",
     "budgetHint": "Mit einem Budget werden Module ohne bekannten Preis weggelassen.",
     "refit": "Vorhandene Schadensmodule ersetzen",
-    "ignoreCpu": "CPU ignorieren",
-    "ignorePowergrid": "Powergrid ignorieren",
     "ignoreDrones": "Drohnenschaden ignorieren",
     "solve": "Beste Module finden",
     "solving": "Suche läuft...",
@@ -82,7 +75,7 @@
     "none": "Nichts zu fitten: Kein freier Slot nimmt innerhalb dieser Grenzen ein Schadensmodul auf.",
     "summary": "{candidates} Module und {abyssals} Abyssal-Module ausprobiert.",
     "proven": "Das erste Set ist nachweislich das beste.",
-    "unproven": "Die Suche lief in das Zeitlimit, ein besseres Set kann existieren.",
+    "cheaperProven": "Jedes weitere ist das beste zu seinem Preis oder darunter.",
     "use": "Dieses Fitting übernehmen",
     "owned": "im Besitz",
     "noPrice": "kein Preis",
@@ -91,10 +84,7 @@
     "columns": {
       "gain": "Zuwachs",
       "price": "Preis",
-      "per": {
-        "dps": "Mio. ISK pro DPS",
-        "volley": "Mio. ISK pro Volley"
-      },
+      "perDps": "Mio. ISK pro DPS",
       "modules": "Module"
     },
     "expand": "Module von Set {number} ein- oder ausblenden"

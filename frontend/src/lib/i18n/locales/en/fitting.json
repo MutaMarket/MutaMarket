@@ -39,11 +39,6 @@
   "solver": {
     "title": "Damage solver",
     "subtitle": "Fills the free low and rig slots with the damage modules that give the most. All skills at level V.",
-    "goal": "Goal",
-    "goals": {
-      "dps": "DPS",
-      "volley": "Volley"
-    },
     "abyssals": "Abyssal modules",
     "contracts": "For sale on contracts",
     "owned": "My own modules",
@@ -63,8 +58,6 @@
     "budgetTotal": "Max in total",
     "budgetHint": "With a budget, modules without a known price are left out.",
     "refit": "Replace the fitted damage modules",
-    "ignoreCpu": "Ignore CPU",
-    "ignorePowergrid": "Ignore powergrid",
     "ignoreDrones": "Ignore drone damage",
     "solve": "Find the best modules",
     "solving": "Searching...",
@@ -82,7 +75,7 @@
     "none": "Nothing to fit: no free slot takes a damage module within these limits.",
     "summary": "{candidates} modules and {abyssals} abyssal modules tried.",
     "proven": "The first set is proven to be the best.",
-    "unproven": "The search ran out of time, a better set may exist.",
+    "cheaperProven": "Each of the others is the best at its price or below.",
     "use": "Use this fit",
     "owned": "owned",
     "noPrice": "no price",
@@ -91,10 +84,7 @@
     "columns": {
       "gain": "Gain",
       "price": "Price",
-      "per": {
-        "dps": "M ISK per DPS",
-        "volley": "M ISK per volley"
-      },
+      "perDps": "M ISK per DPS",
       "modules": "Modules"
     },
     "expand": "Show or hide the modules of set {number}"

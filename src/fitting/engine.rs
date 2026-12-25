@@ -3,12 +3,13 @@
 //! a pilot with every skill at five, so nothing of one request is left
 //! for the next.
 
-use std::{collections::HashSet, path::Path};
+use std::path::Path;
 
-use lender::Lender;
 use rc::{
-    AddMode, AttrId, EveAttrId, ItemCommon, ItemTypeId, MinionState, ModuleRack, SkillLevel,
-    SolOwned, Src,
+    AddMode, AttrId, EveAttrId, ItemTypeId, MinionState, ModuleRack, PValue, SkillLevel, SolOwned,
+    Src,
+    err::OptDmgError,
+    opt::{OptDmgCandidateMutated, OptDmgCandidateUnlimited, OptDmgStatOptions},
     stats::{
         StatCritOptions, StatCtlAffectors, StatDmgEntry, StatDmgItemKinds, StatResource,
         StatSlotOrdered, StatSlotUnordered, StatTimeOptions, StatTimeOptionsBurst,
@@ -81,43 +82,6 @@ pub struct Stats {
     pub problems: Vec<String>,
 }
 
-/// How much of a fitting resource a search may use.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Limit {
-    /// What the ship has.
-    #[default]
-    Ship,
-    /// However much it takes: the resource does not hold a set back.
-    Ignored,
-    /// This much for the whole fit, whatever the ship has.
-    Fixed(u32),
-}
-
-impl Limit {
-    /// The resource as the search is to see it.
-    fn of(self, resource: Resource) -> Resource {
-        match self {
-            Self::Ship => resource,
-            Self::Ignored => Resource {
-                output: None,
-                ..resource
-            },
-            Self::Fixed(most) => Resource {
-                output: Some(f64::from(most)),
-                ..resource
-            },
-        }
-    }
-}
-
-/// The CPU and powergrid a search may use. Calibration is always the
-/// ship's.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Limits {
-    pub cpu: Limit,
-    pub powergrid: Limit,
-}
-
 /// What a damage search scores a fit by.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DamageProbe {
@@ -126,7 +90,6 @@ pub struct DamageProbe {
     pub calibration: Resource,
     /// Weapons and drones together, fully spooled.
     pub dps: f64,
-    pub volley: f64,
 }
 
 impl DamageProbe {
@@ -139,77 +102,6 @@ impl DamageProbe {
     }
 }
 
-/// An item of a bench's fit, or a charge in one, as the engine numbers it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ItemKey(rc::ItemId);
-
-#[cfg(test)]
-impl ItemKey {
-    /// The key of the item the engine gave this number.
-    pub(crate) fn numbered(number: u32) -> Self {
-        Self(number.to_string().parse().expect("an item number"))
-    }
-}
-
-/// An attribute as the engine knows it: one of the game's, or one of the engine's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum AttrKey {
-    Game(i32),
-    Engine(i32),
-}
-
-impl AttrKey {
-    fn of(id: AttrId) -> Self {
-        match id {
-            AttrId::Eve(id) => Self::Game(id.into_i32()),
-            AttrId::Custom(id) => Self::Engine(id.into_i32()),
-        }
-    }
-}
-
-/// How a modification changes an attribute, for those that scale it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Scaling {
-    /// Times the strength.
-    Multiply,
-    /// Divided by the strength.
-    Divide,
-    /// Plus the strength in percent.
-    Percent,
-}
-
-/// One change the engine made to an attribute of an item, as it reports it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Modification {
-    pub item: ItemKey,
-    pub attr: AttrKey,
-    /// None for a change that does not scale the attribute.
-    pub scaling: Option<Scaling>,
-    /// The strength it came with, before any stacking penalty.
-    pub strength: f64,
-    /// Whether it is in the attribute's stacking chain.
-    pub stacked: bool,
-    /// Whether range or a resistance weakened it.
-    pub weakened: bool,
-    /// The attributes of the module asked about that it comes from; empty when it comes
-    /// from elsewhere.
-    pub sources: Vec<Option<AttrKey>>,
-}
-
-impl Modification {
-    /// The factor it scales the attribute by before any stacking penalty.
-    pub fn multiplier(&self) -> Option<f64> {
-        Some(match self.scaling? {
-            Scaling::Multiply => self.strength,
-            Scaling::Divide => 1.0 / self.strength,
-            Scaling::Percent => 1.0 + self.strength / PERCENT,
-        })
-    }
-}
-
-/// A strength in percent as a share.
-const PERCENT: f64 = 100.0;
-
 /// A fit built once to try damage modules on: modules go into its free
 /// rack positions and rigs into its free rig slots, one set at a time,
 /// in a transaction that leaves the bench as it was. Each search thread
@@ -218,8 +110,20 @@ const PERCENT: f64 = 100.0;
 pub struct DamageBench {
     sol: SolOwned,
     fit_id: rc::FitId,
-    limits: Limits,
 }
+
+/// The best set for a bench's fit within a budget.
+#[derive(Debug, Clone)]
+pub struct BestSet {
+    /// Market modules and rigs, one entry for each fitted.
+    pub market: Vec<TypeId>,
+    /// Abyssal modules, as indices into the ones offered.
+    pub abyssals: Vec<usize>,
+}
+
+/// There are more combinations than refine goes through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TooMany;
 
 pub struct Engine {
     src: Src,
@@ -351,26 +255,14 @@ impl Engine {
     /// `fit` built to try damage modules on. None without a ship.
     pub fn damage_bench(&self, fit: &Fit) -> Option<DamageBench> {
         let (sol, fit_id, _) = self.build(fit)?;
-        Some(DamageBench {
-            sol,
-            fit_id,
-            limits: Limits::default(),
-        })
+        Some(DamageBench { sol, fit_id })
     }
 }
 
 impl DamageBench {
-    /// The bench with CPU and powergrid as the search is to see them.
-    #[must_use]
-    pub fn limited(mut self, limits: Limits) -> Self {
-        self.limits = limits;
-        self
-    }
-
     /// The probe of the fit with `modules` put on at their rack
     /// positions and `rigs` fitted. The bench is left as it was.
     pub fn probe(&mut self, modules: &[(Slot, usize, &Module)], rigs: &[TypeId]) -> DamageProbe {
-        let limits = self.limits;
         let mut tx = self.sol.begin_tx();
         let Ok(mut f) = tx.get_fit(&self.fit_id) else {
             return DamageProbe::default();
@@ -383,122 +275,114 @@ impl DamageBench {
             let _ = f.add_rig(AddMode::Equip, ItemTypeId::from_i32(rig));
         }
         let mut s = f.stats();
-        // One question to the engine for both numbers: everything that
-        // deals damage, spooled up.
         let damage = s.get_stat_dmg(
             StatDmgItemKinds::default(),
             fully_spooled(),
             StatCritOptions::default(),
         );
         DamageProbe {
-            cpu: limits.cpu.of(resource(s.get_stat_cpu())),
-            powergrid: limits.powergrid.of(resource(s.get_stat_powergrid())),
+            cpu: resource(s.get_stat_cpu()),
+            powergrid: resource(s.get_stat_powergrid()),
             calibration: resource(s.get_stat_calibration()),
             dps: total(&damage.dps),
-            volley: total(&damage.volley),
         }
     }
 }
 
 impl DamageBench {
-    /// What `module` does to the fit at a rack position: every change to another item's
-    /// attribute that the engine puts down to it, its charge's included. With `within`,
-    /// only those items are looked at.
-    pub fn influence(
+    /// The set of market items and abyssal modules, with their prices, that gives the fit the
+    /// most damage within `budget`, fitted into its free low and rig slots. The market has as
+    /// many of each as it takes, of an abyssal module there is one. None when nothing can be
+    /// fitted, not even with every slot left empty.
+    pub fn best(
         &mut self,
-        slot: Slot,
-        position: usize,
-        module: &Module,
-        within: Option<&HashSet<ItemKey>>,
-    ) -> Vec<Modification> {
-        self.modifications(Some((slot, position, module)), &[], within)
-            .into_iter()
-            .filter(|m| !m.sources.is_empty())
-            .collect()
-    }
-
-    /// Every change in a stacking chain on the fit with `rigs` fitted and no module added.
-    pub fn stacked(&mut self, rigs: &[TypeId]) -> Vec<Modification> {
-        self.modifications(None, rigs, None)
-            .into_iter()
-            .filter(|m| m.stacked)
-            .collect()
-    }
-
-    /// The changes to every attribute of every item of the fit and of the charges in its
-    /// modules, with `module` put on and `rigs` fitted. The bench is left as it was.
-    fn modifications(
-        &mut self,
-        module: Option<(Slot, usize, &Module)>,
-        rigs: &[TypeId],
-        within: Option<&HashSet<ItemKey>>,
-    ) -> Vec<Modification> {
-        let mut tx = self.sol.begin_tx();
-        let Ok(mut f) = tx.get_fit(&self.fit_id) else {
-            return Vec::new();
+        market: &[(TypeId, f64)],
+        abyssals: &[(&Module, f64)],
+        budget: f64,
+        threads: usize,
+    ) -> Result<Option<BestSet>, TooMany> {
+        let market: Vec<_> = market
+            .iter()
+            .map(|&(type_id, price)| OptDmgCandidateUnlimited {
+                type_id: ItemTypeId::from_i32(type_id),
+                price: PValue::from_f64_clamped(price),
+            })
+            .collect();
+        // Unmutated modules have no place here; none are offered. The positions of the
+        // others are kept, since the answer names them by theirs.
+        let (offered, mutated): (Vec<usize>, Vec<_>) = abyssals
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &(module, price))| {
+                let mutation = module.mutation.as_ref()?;
+                Some((i, self.mutated(mutation, price)))
+            })
+            .unzip();
+        let options = OptDmgStatOptions::new().with_time_options(fully_spooled());
+        let Ok(mut fit) = self.sol.get_fit(&self.fit_id) else {
+            return Ok(None);
         };
-        let mut added = None;
-        if let Some((slot, i, module)) = module
-            && let Some(rack) = rack(slot)
-            && let Ok(module) = add_module(&mut f, rack, at(i), module)
-        {
-            added = Some(module.get_item_id());
+        let budget = PValue::from_f64_clamped(budget);
+        let plan = match fit.plan_opt_dmg(&market, &mutated, budget, &options) {
+            Ok(plan) => plan,
+            Err(error) => return unsolved(&error),
+        };
+        let search = plan.make_search();
+        if threads < 2 || plan.is_small() {
+            fit.run_opt_dmg(&search);
+        } else {
+            let sol = &self.sol;
+            std::thread::scope(|scope| {
+                for _ in 0..threads {
+                    scope.spawn(|| {
+                        if let Ok(mut fit) = sol.clone().get_fit(&self.fit_id) {
+                            fit.run_opt_dmg(&search);
+                        }
+                    });
+                }
+            });
         }
-        for &rig in rigs {
-            let _ = f.add_rig(AddMode::Equip, ItemTypeId::from_i32(rig));
+        match search.into_result() {
+            Ok(best) => Ok(Some(BestSet {
+                market: best
+                    .unlimited_type_ids
+                    .iter()
+                    .map(|id| id.into_i32())
+                    .collect(),
+                abyssals: best.mutated_indexes.iter().map(|&i| offered[i]).collect(),
+            })),
+            Err(error) => unsolved(&error),
         }
-        let mut found = Vec::new();
-        let mut items = f.iter_items();
-        while let Some(mut item) = items.next() {
-            changes(&mut item, added, within, &mut found);
-            if let rc::Item::Module(module) = &mut item
-                && let Some(mut charge) = module.get_charge()
-            {
-                changes(&mut charge, added, within, &mut found);
-            }
+    }
+
+    /// A module as refine's optimizer takes it, its rolled values as shares of their ranges.
+    fn mutated(&self, mutation: &Mutation, price: f64) -> OptDmgCandidateMutated {
+        let base = ItemTypeId::from_i32(mutation.base);
+        let mutator = ItemTypeId::from_i32(mutation.mutaplasmid);
+        let src = self.sol.get_src();
+        OptDmgCandidateMutated {
+            base_type_id: base,
+            mutator_type_id: mutator,
+            rolls: mutation
+                .attrs
+                .iter()
+                .filter_map(|(&attr, &value)| {
+                    let attr = AttrId::Eve(EveAttrId::from_i32(attr));
+                    let value = rc::Value::from_f64_clamped(value);
+                    let roll = src.get_mutated_attr_roll(base, mutator, attr, value)?;
+                    Some((attr, roll))
+                })
+                .collect(),
+            price: PValue::from_f64_clamped(price),
         }
-        found
     }
 }
 
-/// Adds the changes to every attribute of `item` to `found`, unless it is the module `added`
-/// itself or not one of those `within`. Those that `added` is behind get its attributes as
-/// their sources.
-fn changes(
-    item: &mut impl ItemCommon,
-    added: Option<rc::ItemId>,
-    within: Option<&HashSet<ItemKey>>,
-    found: &mut Vec<Modification>,
-) {
-    let id = item.get_item_id();
-    if Some(id) == added || within.is_some_and(|items| !items.contains(&ItemKey(id))) {
-        return;
-    }
-    let Ok(attrs) = item.iter_all_modifiers() else {
-        return;
-    };
-    for (attr, modifications) in attrs {
-        for m in modifications {
-            found.push(Modification {
-                item: ItemKey(id),
-                attr: AttrKey::of(attr),
-                scaling: match m.op {
-                    rc::Op::PreMul | rc::Op::PostMul | rc::Op::ExtraMul => Some(Scaling::Multiply),
-                    rc::Op::PreDiv | rc::Op::PostDiv => Some(Scaling::Divide),
-                    rc::Op::PostPerc => Some(Scaling::Percent),
-                    _ => None,
-                },
-                strength: m.initial_str.into_f64(),
-                stacked: m.stacking_mult.is_some(),
-                weakened: m.range_mult.is_some() || m.resist_mult.is_some(),
-                sources: m
-                    .affectors
-                    .iter()
-                    .filter(|a| Some(a.item_id) == added)
-                    .map(|a| a.attr_id.map(AttrKey::of))
-                    .collect(),
-            });
-        }
+/// What it means that refine has no best set.
+fn unsolved(error: &OptDmgError) -> Result<Option<BestSet>, TooMany> {
+    match error {
+        OptDmgError::FitFailsValidation => Ok(None),
+        OptDmgError::TooManyCombinations | OptDmgError::TooManyTypes => Err(TooMany),
     }
 }
 

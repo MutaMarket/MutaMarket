@@ -144,5 +144,6 @@
     "A fit starts with a [Ship, Name] line.": "Ein Fitting beginnt mit einer Zeile [Schiff, Name].",
     "That is no ship the simulator knows.": "Dieses Schiff kennt der Simulator nicht.",
     "The fit holds an item that does not go where it is.": "Das Fitting enthält einen Gegenstand, der dort nicht hingehört.",
-    "The fit holds more than a ship can.": "Das Fitting enthält mehr, als ein Schiff aufnehmen kann."
+    "The fit holds more than a ship can.": "Das Fitting enthält mehr, als ein Schiff aufnehmen kann.",
+    "There are too many combinations to try. Lower the budget or try fewer modules.": "Es gibt zu viele Kombinationen zum Ausprobieren. Senke das Budget oder probiere weniger Module."
 }

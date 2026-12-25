@@ -189,10 +189,7 @@
 
   const owesBudget = $derived(needsBudget(options));
 
-  const before = $derived(
-    solution ? (options.goal === 'volley' ? solution.before.volley : solution.before.dps) : 0,
-  );
-  const score = (outcome: Outcome) => (options.goal === 'volley' ? outcome.volley : outcome.dps);
+  const before = $derived(solution?.before.dps ?? 0);
   const typeIcon = (id: number) => `https://images.evetech.net/types/${id}/icon?size=64`;
 </script>
 
@@ -485,27 +482,6 @@
             <h2 class="text-sm font-medium">{t('fitting.solver.title')}</h2>
             <p class="text-xs text-muted-foreground">{t('fitting.solver.subtitle')}</p>
           </div>
-          <div class="flex items-center gap-2">
-            <span class="hud-label" id="fitting-goal">{t('fitting.solver.goal')}</span>
-            <div
-              class="flex rounded-lg border border-border p-0.5"
-              role="radiogroup"
-              aria-labelledby="fitting-goal"
-            >
-              {#each ['dps', 'volley'] as const as goal (goal)}
-                <Button
-                  role="radio"
-                  aria-checked={options.goal === goal}
-                  variant={options.goal === goal ? 'default' : 'ghost'}
-                  size="sm"
-                  class="min-w-16"
-                  onclick={() => (options.goal = goal)}
-                >
-                  {t(`fitting.solver.goals.${goal}`)}
-                </Button>
-              {/each}
-            </div>
-          </div>
         </div>
 
         <div class="grid items-stretch gap-3 md:grid-cols-3">
@@ -594,18 +570,6 @@
               (on) => (options.refit = on),
             )}
             {@render check(
-              'fitting-cpu',
-              t('fitting.solver.ignoreCpu'),
-              options.cpu === 'ignored',
-              (on) => (options.cpu = on ? 'ignored' : 'ship'),
-            )}
-            {@render check(
-              'fitting-powergrid',
-              t('fitting.solver.ignorePowergrid'),
-              options.powergrid === 'ignored',
-              (on) => (options.powergrid = on ? 'ignored' : 'ship'),
-            )}
-            {@render check(
               'fitting-drones',
               t('fitting.solver.ignoreDrones'),
               !options.drones,
@@ -681,7 +645,10 @@
                 candidates: solution.candidates,
                 abyssals: solution.abyssals_seen,
               })}
-              {solution.proven ? t('fitting.results.proven') : t('fitting.results.unproven')}
+              {t('fitting.results.proven')}
+              {#if solution.outcomes.length > 1}
+                {t('fitting.results.cheaperProven')}
+              {/if}
             </p>
           {/if}
         </div>
@@ -695,11 +662,11 @@
             aria-hidden="true"
           >
             <span>#</span>
-            <span>{t(`fitting.solver.goals.${options.goal}`)}</span>
+            <span>{t('fitting.stats.dps')}</span>
             <span>{t('fitting.results.columns.gain')}</span>
             <span>{t('fitting.results.columns.price')}</span>
             <span class="text-right lg:pr-6"
-              >{t(`fitting.results.columns.per.${options.goal}`)}</span
+              >{t('fitting.results.columns.perDps')}</span
             >
             <span>{t('fitting.results.columns.modules')}</span>
             <span></span>
@@ -707,7 +674,7 @@
           <ol class="flex flex-col gap-1">
             {#each solution.outcomes as outcome, index (index)}
               {@const picks = showPicks([...outcome.modules, ...outcome.rigs])}
-              {@const perPoint = pricePerPoint(outcome.price, before, score(outcome))}
+              {@const perPoint = pricePerPoint(outcome.price, before, outcome.dps)}
               {@const open = expanded === index}
               <li class="rounded-lg bg-card-2 {open ? 'ring-1 ring-primary/40' : ''}">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
@@ -723,10 +690,10 @@
                       {index + 1}
                     </span>
                     <span class="text-base leading-tight font-semibold tabular-nums">
-                      {toStat(score(outcome))}
+                      {toStat(outcome.dps)}
                     </span>
                     <span class="text-xs text-positive tabular-nums">
-                      {toGain(gain(before, score(outcome)))}
+                      {toGain(gain(before, outcome.dps))}
                     </span>
                     <span class="hidden text-sm tabular-nums lg:block">
                       {outcome.priced || outcome.price > 0
