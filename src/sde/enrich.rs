@@ -16,13 +16,9 @@ use crate::mutation::reference::{
     MutaplasmidAttributeRow, ReferenceTables, TypeAttributeRow, UnitRow,
 };
 
-/// The Decayed/Unstable/Gravid Siege Module mutaplasmids, whose published
-/// roll range for [`SIEGE_LOCAL_LOGISTICS_DURATION`] is swapped in CCP's
-/// data (min and max reversed, wrong roll direction).
-const SIEGE_MODULE_MUTAPLASMIDS: [i64; 3] = [56299, 56300, 56301];
-
 /// `siegeLocalLogisticsDurationBonus` — the armor repairer / shield booster
-/// duration bonus of siege modules. Lower is better.
+/// duration bonus of siege modules. Lower is better. CCP publishes its roll
+/// range back to front (min above max) on every siege mutaplasmid.
 const SIEGE_LOCAL_LOGISTICS_DURATION: i64 = 2346;
 
 /// `droneDamageBonus` — shown as a fixed 1x "roll" on Ballistic Control
@@ -34,11 +30,14 @@ const DRONE_DAMAGE_BONUS: i64 = 1255;
 const CAPACITOR_CAPACITY_MULTIPLIER: i64 = 147;
 
 /// Corrections for known mistakes in CCP's published data.
+///
+/// The legacy seeder listed the Decayed, Unstable and Gravid siege
+/// mutaplasmids by id and missed the Glorified ones, which left their
+/// duration rolls at zero. Going by the reversed range itself covers all of
+/// them, and leaves the data alone should CCP turn it around.
 pub fn apply_ccp_corrections(tables: &mut ReferenceTables) {
     for row in &mut tables.mutaplasmid_attributes {
-        if SIEGE_MODULE_MUTAPLASMIDS.contains(&row.mutaplasmid_id)
-            && row.attribute_id == SIEGE_LOCAL_LOGISTICS_DURATION
-        {
+        if row.attribute_id == SIEGE_LOCAL_LOGISTICS_DURATION && row.value_min > row.value_max {
             std::mem::swap(&mut row.value_min, &mut row.value_max);
             row.high_is_good = Some(false);
         }

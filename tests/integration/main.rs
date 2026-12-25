@@ -63,6 +63,7 @@ mod public_api;
 mod public_assets;
 mod raffles;
 mod reference_db;
+mod rescore;
 mod route_guards;
 mod routes;
 mod schema;

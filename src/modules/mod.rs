@@ -10,6 +10,7 @@ pub mod link;
 pub mod notes;
 pub mod pricing;
 pub mod queries;
+pub mod rescore;
 pub mod search;
 pub mod stats;
 pub mod view;

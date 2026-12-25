@@ -25,7 +25,7 @@ COPY migrations migrations
 # The OpenGraph renderer compiles its fonts and card textures in with
 # `include_bytes!`, so the assets tree has to exist at build time.
 COPY assets assets
-RUN cargo build --release --bin mutamarket --bin sde_import --bin setup
+RUN cargo build --release --bin mutamarket --bin sde_import --bin setup --bin recompute_rolls
 
 FROM debian:bookworm-slim AS runtime
 # Model decodes run on varying blocking threads; without this glibc grows
@@ -35,7 +35,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=builder /app/target/release/mutamarket /app/target/release/sde_import /app/target/release/setup /usr/local/bin/
+COPY --from=builder /app/target/release/mutamarket /app/target/release/sde_import /app/target/release/setup /app/target/release/recompute_rolls /usr/local/bin/
 COPY assets assets
 # The api writes the OpenGraph cache, the synced store creatives and the
 # fitting engine's data cache.
