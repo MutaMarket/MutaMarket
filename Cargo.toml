@@ -60,14 +60,13 @@ utoipa = { version = "6.0.0", features = ["axum_extras"] }
 syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "default-themes", "regex-onig", "html"] }
 # DarkFenX's fitting engine behind the fitting simulator (src/fitting).
 # It has no releases and its API moves fast, so it is pinned to a commit;
-# bump it together with rust-toolchain.toml. refine is AGPL-3.0-or-later:
+# bump it together with rust-toolchain.toml. It asks for any smallvec from
+# 1.16.7 up but does not build on 2.0, so Cargo.lock holds that at 1.x
+# (cargo update -p smallvec@2.0.0 --precise 1.16.7). refine is AGPL-3.0-or-later:
 # our code stays MIT, the server that links it is run under the AGPL.
-rc = { package = "refine-core", git = "https://github.com/DarkFenX/refine", rev = "2f816366c1ef2a33cef7d18ecb142f5f2eb30530" }
-redh = { package = "refine-edh", git = "https://github.com/DarkFenX/refine", rev = "2f816366c1ef2a33cef7d18ecb142f5f2eb30530", features = ["sde-fs"] }
-radc = { package = "refine-adc", git = "https://github.com/DarkFenX/refine", rev = "2f816366c1ef2a33cef7d18ecb142f5f2eb30530", features = ["postcard-zfs"] }
-# refine hands out a fit's items through this crate's lending iterator, whose trait has to
-# be in scope to walk them. Keep it at the version refine resolves to.
-lender = "0.8"
+rc = { package = "refine-core", git = "https://github.com/DarkFenX/refine", rev = "aa037cfa43fed74a86cbcae60362b37bf6cccb67" }
+redh = { package = "refine-edh", git = "https://github.com/DarkFenX/refine", rev = "aa037cfa43fed74a86cbcae60362b37bf6cccb67", features = ["sde-fs"] }
+radc = { package = "refine-adc", git = "https://github.com/DarkFenX/refine", rev = "aa037cfa43fed74a86cbcae60362b37bf6cccb67", features = ["postcard-zfs"] }
 
 [dev-dependencies]
 http-body-util = "0.1"

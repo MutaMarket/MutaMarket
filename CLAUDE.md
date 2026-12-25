@@ -120,7 +120,8 @@ ordering).
   every model resident in memory.
 - `src/fitting/` the fitting simulator: item catalog and EFT text on the
   SDE's own files, DarkFenX's refine engine in-process (AGPL, the reason
-  for the pinned nightly), and the damage solver ported from EFA.
+  for the pinned nightly), and the damage solver, which hands refine's
+  optimizer what to try.
 - `src/auth/` EVE SSO (JWKS-verified JWTs, owner-hash identity), sessions.
 - `src/server/` axum router, JSON API, display settings; `src/scheduler.rs`
   the background jobs; `src/view/` serializable response DTOs shared with

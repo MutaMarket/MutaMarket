@@ -39,11 +39,6 @@
   "solver": {
     "title": "Schadensrechner",
     "subtitle": "Füllt die freien Low- und Rig-Slots mit den Schadensmodulen, die am meisten bringen. Alle Skills auf Stufe V.",
-    "goal": "Ziel",
-    "goals": {
-      "dps": "DPS",
-      "volley": "Volley"
-    },
     "abyssals": "Abyssal-Module",
     "contracts": "Auf Contracts zu kaufen",
     "owned": "Meine eigenen Module",
@@ -63,17 +58,13 @@
     "budgetTotal": "Maximal insgesamt",
     "budgetHint": "Mit einem Budget werden Module ohne bekannten Preis weggelassen.",
     "refit": "Vorhandene Schadensmodule ersetzen",
-    "ignoreCpu": "CPU ignorieren",
-    "ignorePowergrid": "Powergrid ignorieren",
     "ignoreDrones": "Drohnenschaden ignorieren",
-    "solve": "Beste Module finden",
     "solving": "Suche läuft...",
     "ownedFitted": "Auf Schiffen gefittete Module einbeziehen",
     "ownedAssetSafety": "Module in Asset Safety einbeziehen",
     "ownedAtEstimate": "Mit ihrem Schätzwert ansetzen",
     "groups": {
       "budget": "Budget",
-      "candidates": "Module zum Ausprobieren",
       "fit": "Fitting"
     },
     "budgetRequired": "Lege ein Budget pro Modul oder insgesamt fest, um Contracts zu durchsuchen."
@@ -81,8 +72,7 @@
   "results": {
     "none": "Nichts zu fitten: Kein freier Slot nimmt innerhalb dieser Grenzen ein Schadensmodul auf.",
     "summary": "{candidates} Module und {abyssals} Abyssal-Module ausprobiert.",
-    "proven": "Das erste Set ist nachweislich das beste.",
-    "unproven": "Die Suche lief in das Zeitlimit, ein besseres Set kann existieren.",
+    "proven": "Jedes Set ist nachweislich das beste zu seinem Preis oder darunter.",
     "use": "Dieses Fitting übernehmen",
     "owned": "im Besitz",
     "noPrice": "kein Preis",
@@ -91,17 +81,16 @@
     "columns": {
       "gain": "Zuwachs",
       "price": "Preis",
-      "per": {
-        "dps": "Mio. ISK pro DPS",
-        "volley": "Mio. ISK pro Volley"
-      },
+      "step": "Mio. ISK pro weiterem DPS",
       "modules": "Module"
     },
-    "expand": "Module von Set {number} ein- oder ausblenden"
+    "expand": "Module von Set {number} ein- oder ausblenden",
+    "stepHint": "Der Preis pro weiterem DPS gilt gegenüber dem nächstgünstigeren Set, beim günstigsten gegenüber deinem jetzigen Fitting.",
+    "fitted": "In deinem Fitting",
+    "retry": "Erneut versuchen"
   },
   "errors": {
-    "failed": "Der Simulator hat nicht geantwortet. Versuche es gleich noch einmal.",
-    "solveTitle": "Kein Ergebnis"
+    "failed": "Der Simulator hat nicht geantwortet. Versuche es gleich noch einmal."
   },
   "peek": {
     "loading": "Modul wird geladen...",
@@ -121,7 +110,7 @@
     "step2Title": "Anpassen",
     "step2Body": "Klicke auf einen leeren Slot, um ein Modul hinzuzufügen, und auf das X, um eines zu entfernen. DPS, Volley, EHP, CPU und Powergrid ändern sich mit jeder Anpassung.",
     "step3Title": "Den Rechner suchen lassen",
-    "step3Body": "Lege ein Budget fest, wähle, was ausprobiert werden darf (Marktmodule, Abyssal-Module auf Contracts, deine eigenen), und klicke auf Beste Module finden. Die freien Low- und Rig-Slots werden mit den Schadensmodulen gefüllt, die am meisten bringen.",
+    "step3Body": "Lege ein Budget fest und wähle, was ausprobiert werden darf: Marktmodule, Abyssal-Module auf Contracts, deine eigenen. Die freien Low- und Rig-Slots werden mit den Schadensmodulen gefüllt, die am meisten bringen, und jede Änderung sucht neu.",
     "step4Title": "Vergleichen und ein Set übernehmen",
     "step4Body": "Die Sets stehen mit dem besten zuerst da, mit Preis und Kosten pro Schadenspunkt. Öffne eines, um seine Module zu sehen, ignoriere ein Modul, das nicht mehr verfügbar ist, und übernimm das Set oder kopiere es als EFT.",
     "note": "Die Werte gelten für alle Skills auf Stufe V. Fracht und Gegenstände, die der Simulator nicht kennt, bleiben im Fitting-Text und sind beim Kopieren wieder dabei."

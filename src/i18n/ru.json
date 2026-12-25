@@ -144,5 +144,6 @@
   "A fit starts with a [Ship, Name] line.": "Фит начинается со строки [Корабль, Название].",
   "That is no ship the simulator knows.": "Симулятор не знает такого корабля.",
   "The fit holds an item that does not go where it is.": "В фите есть предмет, который нельзя установить в этот слот.",
-  "The fit holds more than a ship can.": "В фите больше предметов, чем вмещает корабль."
+  "The fit holds more than a ship can.": "В фите больше предметов, чем вмещает корабль.",
+  "There are too many combinations to try. Lower the budget or try fewer modules.": "Слишком много комбинаций для перебора. Уменьшите бюджет или выберите меньше модулей."
 }

@@ -91,7 +91,6 @@ export interface Pick {
 
 export interface Outcome {
   dps: number;
-  volley: number;
   cpu: Resource;
   powergrid: Resource;
   calibration: Resource;
@@ -106,11 +105,9 @@ export interface Outcome {
 }
 
 export interface Solution {
-  before: { dps: number; volley: number };
+  before: { dps: number };
+  /** The best set, then cheaper ones, each the best at its price. */
   outcomes: Outcome[];
-  /** Whether the first outcome is proven to be the best there is. */
-  proven: boolean;
-  rejected: { cpu: number; powergrid: number; calibration: number; budget: number };
   candidates: number;
   abyssals_seen: number;
 }
@@ -139,12 +136,7 @@ export const SEARCH_TIERS = [
 ] as const;
 export type SearchTier = (typeof SEARCH_TIERS)[number];
 
-export type Goal = 'dps' | 'volley';
-/** Whether a resource holds a set back: what the ship has, or not at all. */
-export type Limit = 'ship' | 'ignored';
-
 export interface SolveOptions {
-  goal: Goal;
   tiers: SearchTier[];
   contracts: boolean;
   owned: boolean;
@@ -158,15 +150,12 @@ export interface SolveOptions {
   budgetEach: string;
   budgetTotal: string;
   refit: boolean;
-  cpu: Limit;
-  powergrid: Limit;
   /** Count the drones' damage; without it the search is for the weapons alone. */
   drones: boolean;
 }
 
 export function defaultSolveOptions(): SolveOptions {
   return {
-    goal: 'dps',
     tiers: [...SEARCH_TIERS],
     contracts: true,
     owned: false,
@@ -176,8 +165,6 @@ export function defaultSolveOptions(): SolveOptions {
     budgetEach: '',
     budgetTotal: '',
     refit: true,
-    cpu: 'ship',
-    powergrid: 'ship',
     drones: true,
   };
 }
@@ -242,7 +229,6 @@ export function readIgnored(stored: string | null): Ignored[] {
 export function solveBody(fit: Fit, options: SolveOptions, ignored: Ignored[] = []) {
   return {
     fit,
-    goal: options.goal,
     tiers: SEARCH_TIERS.filter((tier) => options.tiers.includes(tier)),
     abyssals: {
       contracts: options.contracts,
@@ -254,10 +240,11 @@ export function solveBody(fit: Fit, options: SolveOptions, ignored: Ignored[] = 
     },
     budget: { each: iskBudget(options.budgetEach), total: iskBudget(options.budgetTotal) },
     refit: options.refit,
-    limits: { cpu: options.cpu, powergrid: options.powergrid },
     drones: options.drones,
   };
 }
+
+export type SolveBody = ReturnType<typeof solveBody>;
 
 /** The fit with one slot of a rack set to a type, or emptied. */
 export function withSlot(fit: Fit, rack: Rack, index: number, type: TypeRef | null): Fit {
@@ -295,10 +282,30 @@ export function gain(before: number, after: number): number {
   return before > 0 ? (after - before) / before : 0;
 }
 
-/** What each point gained costs: ISK per DPS (or per point of volley) over the fit as it was.
- * Null when nothing is gained or nothing is priced. */
-export function pricePerPoint(price: number, before: number, after: number): number | null {
-  return price > 0 && after > before ? price / (after - before) : null;
+/** A set and where it stands among the others. */
+export interface Step {
+  outcome: Outcome;
+  /** Its damage as a share of the best set's. */
+  share: number;
+  /** What each DPS costs, in ISK, over the next cheaper set; for the cheapest, over the fit as it
+   * was. Null when nothing is gained or nothing costs more. */
+  perPoint: number | null;
+}
+
+/** The solver's sets, best first, each compared with the next cheaper one. */
+export function ladder(solution: Solution): Step[] {
+  const { before, outcomes } = solution;
+  const best = outcomes[0]?.dps ?? 0;
+  return outcomes.map((outcome, index) => {
+    const below = outcomes[index + 1] ?? { dps: before.dps, price: 0 };
+    const more = outcome.dps - below.dps;
+    const cost = outcome.price - below.price;
+    return {
+      outcome,
+      share: best > 0 ? outcome.dps / best : 0,
+      perPoint: more > 0 && cost > 0 ? cost / more : null,
+    };
+  });
 }
 
 const intlMillions = new Intl.NumberFormat('en-US', {
@@ -391,12 +398,8 @@ export function simulateFit(fit: Fit): Promise<Answer<Simulation>> {
   return post('/api/fitting/fit', { fit });
 }
 
-export function solve(
-  fit: Fit,
-  options: SolveOptions,
-  ignored: Ignored[] = [],
-): Promise<Answer<Solution>> {
-  return post('/api/fitting/solve', solveBody(fit, options, ignored));
+export function solve(body: SolveBody): Promise<Answer<Solution>> {
+  return post('/api/fitting/solve', body);
 }
 
 /** Types a slot takes whose names hold `query`; nothing below the API's minimum. */

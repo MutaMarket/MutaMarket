@@ -874,34 +874,19 @@ async fn the_solver_fills_the_damage_slots_from_the_market() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         keys(&body),
-        [
-            "abyssals_seen",
-            "before",
-            "candidates",
-            "outcomes",
-            "proven",
-            "rejected"
-        ]
+        ["abyssals_seen", "before", "candidates", "outcomes"]
     );
-    assert_eq!(keys(&body["before"]), ["dps", "volley"]);
+    assert_eq!(keys(&body["before"]), ["dps"]);
     assert_close(&body["before"]["dps"], 2_326.628_811_569_781);
-    assert_close(&body["before"]["volley"], 5_242.055_825_471_531);
     // Gyrostabilizers and, for the Hobgoblins, drone damage amplifiers,
     // including six faction weapon upgrades that also boost drones, plus the two
     // projectile rigs at T1 and T2.
     assert_eq!(body["candidates"], 34);
     assert_eq!(body["abyssals_seen"], 0);
-    assert_eq!(body["proven"], true);
-    assert_eq!(
-        keys(&body["rejected"]),
-        ["budget", "calibration", "cpu", "powergrid"]
-    );
-    assert_eq!(body["rejected"]["budget"], 0);
-    assert_eq!(body["rejected"]["cpu"], 0);
-    assert_eq!(body["rejected"]["powergrid"], 0);
 
     let outcomes = body["outcomes"].as_array().expect("outcomes");
-    assert_eq!(outcomes.len(), 8);
+    // Nothing has a price here, so there are no cheaper sets to show.
+    assert_eq!(outcomes.len(), 1);
     let best = &outcomes[0];
     assert_eq!(
         keys(best),
@@ -915,8 +900,7 @@ async fn the_solver_fills_the_damage_slots_from_the_market() {
             "powergrid",
             "price",
             "priced",
-            "rigs",
-            "volley"
+            "rigs"
         ]
     );
     // The two fitted gyrostabilizers come off and all four free low
@@ -944,7 +928,6 @@ async fn the_solver_fills_the_damage_slots_from_the_market() {
         })
     );
     assert_close(&best["dps"], 3_127.043_430_038_925);
-    assert_close(&best["volley"], 6_333.523_782_675_362);
     assert_eq!(best["cpu"], json!({ "used": 392.5, "output": 750.0 }));
     assert_eq!(
         best["powergrid"],
@@ -985,10 +968,7 @@ async fn the_solver_fills_the_damage_slots_from_the_market() {
     assert!(best["eft"].as_str().is_some_and(|eft| {
         eft.starts_with("[Vargur, Fixture]\nTobias' Modified Gyrostabilizer\n")
     }));
-    // The sets come best first, and the fit with the best one on has its
-    // damage.
-    let dps: Vec<f64> = outcomes.iter().filter_map(|o| o["dps"].as_f64()).collect();
-    assert!(dps.is_sorted_by(|a, b| a >= b));
+    // The fit with the set on has its damage.
     let (_, fitted) = post(&app, "/api/fitting/fit", json!({ "fit": best["fit"] })).await;
     assert_close(&fitted["stats"]["damage"]["dps"], 3_127.043_430_038_925);
 }
@@ -1015,7 +995,6 @@ async fn the_solver_keeps_to_the_tiers_and_slots_it_is_given() {
         pick_types(&best["rigs"]),
         [BURST_AERATOR_I, COLLISION_ACCELERATOR_I]
     );
-    assert_eq!(body["proven"], true);
 
     // Without the refit only the two free low slots and the free rig
     // slot are searched.
@@ -1040,8 +1019,7 @@ async fn the_solver_keeps_to_the_tiers_and_slots_it_is_given() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["outcomes"], json!([]));
     assert_eq!(body["candidates"], 0);
-    assert_eq!(body["proven"], false);
-    assert_eq!(body["before"], json!({ "dps": 0.0, "volley": 0.0 }));
+    assert_eq!(body["before"], json!({ "dps": 0.0 }));
 
     let (status, body) = post(
         &app,
@@ -1085,7 +1063,6 @@ async fn the_solver_can_leave_the_drones_out() {
     // that comes back still has its drones in space.
     let alone = solve(Some(false)).await;
     assert_eq!(alone["candidates"], 3);
-    assert_eq!(alone["proven"], true);
     assert_eq!(alone["before"]["dps"], damage["weapon_dps"]);
     let best = &alone["outcomes"][0];
     assert_eq!(pick_types(&best["modules"]), [GYROSTABILIZER_II; 4]);
@@ -1112,32 +1089,22 @@ async fn the_solver_can_leave_the_drones_out() {
 }
 
 #[tokio::test]
-async fn a_set_that_cannot_take_another_rig_stays_in_the_running() {
+async fn one_strong_rig_can_beat_two_weaker_ones() {
     let (pool, _db) = crate::common::db::fresh().await;
     let app = router(pool).await;
     let fit = simulate(&app, VARGUR).await["fit"].clone();
 
-    // One T2 rig uses up the calibration a second rig needs, so the sets
-    // with it stop growing a stage before the ones with two T1 rigs.
-    // They are the stronger ones all the same, and are not dropped for
-    // filling a slot less.
+    // One T2 rig uses up the calibration a second rig needs, and does
+    // more than two T1 rigs all the same: a slot stays empty.
     let (_, body) = post(
         &app,
         "/api/fitting/solve",
         json!({ "fit": fit, "tiers": ["t2", "t2_rigs"] }),
     )
     .await;
-    let outcomes = body["outcomes"].as_array().expect("outcomes");
-    let rigs: Vec<Vec<i64>> = outcomes.iter().map(|o| pick_types(&o["rigs"])).collect();
-    assert_eq!(rigs[0], [BURST_AERATOR_II]);
-    assert!(rigs.len() > 2, "{rigs:?}");
-    assert!(
-        rigs.contains(&vec![BURST_AERATOR_I, COLLISION_ACCELERATOR_I]),
-        "{rigs:?}"
-    );
-    let dps: Vec<f64> = outcomes.iter().filter_map(|o| o["dps"].as_f64()).collect();
-    assert!(dps.is_sorted_by(|a, b| a >= b));
-    assert_eq!(body["proven"], true);
+    let best = &body["outcomes"][0];
+    assert_eq!(pick_types(&best["rigs"]), [BURST_AERATOR_II]);
+    assert_eq!(best["fit"]["rigs"][1], Value::Null);
 }
 
 #[tokio::test]
@@ -1168,7 +1135,6 @@ async fn the_only_affordable_officer_can_be_below_the_top_three_meta_levels() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["proven"], true);
     assert_eq!(body["candidates"], 1);
     assert_eq!(pick_types(&body["outcomes"][0]["modules"]), [MIZURO; 4]);
     assert_eq!(body["outcomes"][0]["price"], 400.0);
@@ -1223,8 +1189,8 @@ async fn a_winning_roll_beyond_the_first_ten_thousand_contracts_is_included() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["abyssals_seen"], CHEAPER + 1);
-    assert_eq!(body["candidates"], 5);
-    assert_eq!(body["proven"], true);
+    // The market modules have no price, so the budget leaves them out.
+    assert_eq!(body["candidates"], 0);
     let winner = &body["outcomes"][0];
     assert_eq!(winner["price"], LISTED_PRICE + 3.0);
     assert_eq!(winner["modules"][3]["module_id"], LISTED_MODULE);
@@ -1243,9 +1209,65 @@ async fn a_winning_roll_beyond_the_first_ten_thousand_contracts_is_included() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["abyssals_seen"], CHEAPER + 1);
-    assert_eq!(body["candidates"], 4);
-    assert_eq!(body["proven"], true);
+    assert_eq!(body["candidates"], 0);
     assert_eq!(body["outcomes"][0]["price"], 4.0);
+}
+
+#[tokio::test]
+async fn more_modules_than_the_solver_takes_are_an_error() {
+    /// More than the 65,000 refine's optimizer goes through.
+    const OFFERS: i64 = 65_001;
+    let (pool, _db) = crate::common::db::fresh().await;
+    seed_module(&pool, LISTED_MODULE).await;
+    seed_contract(&pool, CONTRACT, LISTED_MODULE, LISTED_PRICE, 0).await;
+    sqlx::query(
+        "insert into contracts
+             (id, region_id, issuer_id, type, price, unified_price,
+              abyssal_modules_count, non_abyssal_modules_count)
+         select $1::bigint + i, $2, $3, 'item_exchange', 1, 1, 1, 0
+         from generate_series(1, $4::bigint) i",
+    )
+    .bind(CONTRACT)
+    .bind(REGION)
+    .bind(SELLER)
+    .bind(OFFERS)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into modules (id, type_id, source_type_id, mutaplasmid_id, latest_contract_id)
+         select $1::bigint + i, $2, $3, $4, $5::bigint + i from generate_series(1, $6::bigint) i",
+    )
+    .bind(LISTED_MODULE)
+    .bind(ABYSSAL_GYROSTABILIZER)
+    .bind(GYROSTABILIZER_II)
+    .bind(UNSTABLE_GYROSTABILIZER_MUTAPLASMID)
+    .bind(CONTRACT)
+    .bind(OFFERS)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Without statistics on the new rows the planner joins them the slow way.
+    sqlx::query("analyze modules, contracts")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = router(pool).await;
+    let fit = simulate(&app, VARGUR).await["fit"].clone();
+    let (status, body) = post(
+        &app,
+        "/api/fitting/solve",
+        json!({ "fit": fit, "abyssals": { "contracts": true } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body,
+        json!({
+            "message": "There are too many combinations to try. \
+                        Lower the budget or try fewer modules."
+        })
+    );
 }
 
 #[tokio::test]
@@ -1279,7 +1301,7 @@ async fn the_solver_fits_abyssal_modules_off_contracts() {
 
     let body = solve(json!({ "abyssals": { "contracts": true } })).await;
     assert_eq!(body["abyssals_seen"], 1);
-    assert_eq!(body["candidates"], 5);
+    assert_eq!(body["candidates"], 4);
     let best = &body["outcomes"][0];
     // There is one of the abyssal module; Gyrostabilizer IIs fill the
     // other slots.
@@ -1479,6 +1501,20 @@ async fn what_the_database_has_no_price_for_costs_what_esi_says() {
         4.0 * GYROSTABILIZER_PRICE + AERATOR_PRICE + ACCELERATOR_PRICE
     );
     assert_eq!(best["priced"], true);
+    // With prices there are cheaper sets too, each for at most two thirds
+    // of the one before it.
+    let sets: Vec<(f64, f64)> = body["outcomes"]
+        .as_array()
+        .expect("outcomes")
+        .iter()
+        .map(|o| (o["price"].as_f64().unwrap(), o["dps"].as_f64().unwrap()))
+        .collect();
+    assert!(sets.len() > 2, "{sets:?}");
+    assert!(
+        sets.windows(2)
+            .all(|pair| pair[1].0 <= pair[0].0 * 2.0 / 3.0 && pair[1].1 < pair[0].1),
+        "{sets:?}"
+    );
 
     // Jita's own history goes first where there is one, and ESI is not
     // asked a second time within the hour.

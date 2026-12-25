@@ -16,7 +16,6 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -30,10 +29,10 @@ use super::AppState;
 use super::api::{database_error, error};
 use crate::fitting::data::{Kind, Slot, TypeId};
 use crate::fitting::eft::{self, ParseError};
-use crate::fitting::engine::{Limit, Limits};
+use crate::fitting::engine::TooMany;
 use crate::fitting::fit::Fit;
-use crate::fitting::solver::damage::{self, Choices, Goal, Listing, Numbers};
-use crate::fitting::solver::{self, Budget, Facts, Prices, Progress, SearchGroup, SearchTiers};
+use crate::fitting::solver::damage::{self, Choices, Listing, Numbers};
+use crate::fitting::solver::{self, Budget, Facts, Prices, SearchGroup, SearchTiers};
 use crate::fitting::view::{FitError, FitView, ResourceView, StatsView, TypeRef, rack_sizes};
 use crate::fitting::{Catalog, Simulator};
 
@@ -47,10 +46,6 @@ const TYPE_SEARCH_LIMIT: usize = 30;
 /// The shortest text a type search looks for: one letter matches most
 /// of the catalog.
 const TYPE_SEARCH_MIN_LENGTH: usize = 2;
-
-/// How long a search may look before it answers with the best set it
-/// has. The stages and the proof share this deadline.
-const SOLVE_TIME: Duration = Duration::from_secs(20);
 
 /// Sets a search answers with.
 const SOLVE_OUTCOMES: usize = 8;
@@ -77,6 +72,8 @@ const NO_HEADER: &str = "A fit starts with a [Ship, Name] line.";
 const UNKNOWN_SHIP: &str = "That is no ship the simulator knows.";
 const MISPLACED: &str = "The fit holds an item that does not go where it is.";
 const TOO_LARGE: &str = "The fit holds more than a ship can.";
+const TOO_MANY: &str =
+    "There are too many combinations to try. Lower the budget or try fewer modules.";
 
 /// The simulator, or the 503 that says there is none: the SDE files it
 /// reads are not there yet.
@@ -238,14 +235,6 @@ pub async fn types(State(state): State<AppState>, Query(query): Query<TypesQuery
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum GoalRequest {
-    #[default]
-    Dps,
-    Volley,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TierRequest {
@@ -304,35 +293,6 @@ pub struct BudgetRequest {
     total: Option<u64>,
 }
 
-/// A fitting resource's limit: `"ship"`, `"ignored"`, or the amount the
-/// whole fit may use.
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LimitRequest {
-    #[default]
-    Ship,
-    Ignored,
-    #[serde(untagged)]
-    Fixed(u32),
-}
-
-impl From<LimitRequest> for Limit {
-    fn from(limit: LimitRequest) -> Self {
-        match limit {
-            LimitRequest::Ship => Self::Ship,
-            LimitRequest::Ignored => Self::Ignored,
-            LimitRequest::Fixed(most) => Self::Fixed(most),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
-#[serde(default)]
-pub struct LimitsRequest {
-    cpu: LimitRequest,
-    powergrid: LimitRequest,
-}
-
 fn refit_default() -> bool {
     true
 }
@@ -344,8 +304,6 @@ fn drones_default() -> bool {
 #[derive(Deserialize)]
 pub struct SolveRequest {
     fit: FitView,
-    #[serde(default)]
-    goal: GoalRequest,
     /// The kinds of market module to try; left out, all of them.
     tiers: Option<Vec<TierRequest>>,
     #[serde(default)]
@@ -355,8 +313,6 @@ pub struct SolveRequest {
     /// Take the fitted damage modules off and search their slots too.
     #[serde(default = "refit_default")]
     refit: bool,
-    #[serde(default)]
-    limits: LimitsRequest,
     /// Count the damage of the drones in space. Without it the search
     /// is for the weapons alone: the drones stay on the fit, but
     /// neither they nor what only helps them are part of its numbers.
@@ -367,10 +323,6 @@ pub struct SolveRequest {
 impl SolveRequest {
     fn choices(&self) -> Choices {
         Choices {
-            goal: match self.goal {
-                GoalRequest::Dps => Goal::Dps,
-                GoalRequest::Volley => Goal::Volley,
-            },
             search_tiers: self
                 .tiers
                 .as_ref()
@@ -384,10 +336,6 @@ impl SolveRequest {
             },
             refit: self.refit,
             abyssals: self.abyssals.contracts || self.abyssals.owned,
-            limits: Limits {
-                cpu: self.limits.cpu.into(),
-                powergrid: self.limits.powergrid.into(),
-            },
         }
     }
 }
@@ -395,7 +343,6 @@ impl SolveRequest {
 #[derive(Serialize)]
 struct NumbersView {
     dps: f64,
-    volley: f64,
 }
 
 #[derive(Serialize)]
@@ -419,7 +366,6 @@ struct PickView {
 #[derive(Serialize)]
 struct OutcomeView {
     dps: f64,
-    volley: f64,
     cpu: ResourceView,
     powergrid: ResourceView,
     calibration: ResourceView,
@@ -435,27 +381,16 @@ struct OutcomeView {
 }
 
 #[derive(Serialize)]
-struct RejectedView {
-    cpu: usize,
-    powergrid: usize,
-    calibration: usize,
-    budget: usize,
-}
-
-#[derive(Serialize)]
 struct SolveResponse {
     /// The fit's damage as it was sent.
     before: NumbersView,
-    /// The sets found, best first. Empty when no damage module does
-    /// anything for the fit or there is no slot to put one in.
+    /// The best set, then cheaper ones, each the best at its price.
+    /// Empty when no damage module does anything for the fit or there
+    /// is no slot to put one in.
     outcomes: Vec<OutcomeView>,
-    /// Whether the first set is proven the best there is.
-    proven: bool,
-    /// Sets left out, by what they ran out of.
-    rejected: RejectedView,
-    /// Market modules, abyssal modules and rigs the search tried.
+    /// Market modules and rigs the search tried.
     candidates: usize,
-    /// Abyssal modules the search was given before any were sorted out.
+    /// Abyssal modules there are to try, whatever they cost.
     abyssals_seen: usize,
 }
 
@@ -556,7 +491,8 @@ pub async fn solve(
     })
     .await;
     match response {
-        Ok(Some(response)) => Json(response).into_response(),
+        Ok(Some(Ok(response))) => Json(response).into_response(),
+        Ok(Some(Err(TooMany))) => unprocessable(TOO_MANY),
         _ => error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error."),
     }
 }
@@ -596,7 +532,7 @@ fn wanted(simulator: &Simulator, fit: &Fit, choices: &Choices) -> Option<Wanted>
 /// The search itself, and its answer. `fit` is what is searched and
 /// `sent` the fit as it came, which is the same unless the drones were
 /// recalled for the search: the sets go back on the fit with its drones
-/// as they were.
+/// as they were. None when the fit cannot be shown.
 fn search(
     simulator: &Simulator,
     fit: &Fit,
@@ -605,16 +541,18 @@ fn search(
     choices: &Choices,
     prices: &Prices,
     listings: &Listings,
-) -> Option<SolveResponse> {
+) -> Option<Result<SolveResponse, TooMany>> {
     let catalog = &simulator.catalog;
     let setup = solver::Setup::new(catalog, facts);
     let problem = setup.damage_problem(&simulator.engine, fit, choices, prices, &listings.items);
     let before = Numbers::now(&simulator.engine, fit);
     let found = if problem.is_empty() {
-        damage::Found::default()
+        Vec::new()
     } else {
-        let progress = Progress::until(Instant::now() + SOLVE_TIME);
-        damage::optimise(&simulator.engine, &problem, &progress, SOLVE_OUTCOMES)
+        match damage::optimise(&simulator.engine, &problem, SOLVE_OUTCOMES) {
+            Ok(found) => found,
+            Err(TooMany) => return Some(Err(TooMany)),
+        }
     };
     let sizes = [Slot::High, Slot::Mid, Slot::Low, Slot::Rig].map(|slot| facts.total(slot));
     let meta_group = |id: TypeId| catalog.get(id).and_then(|t| t.meta_group);
@@ -623,7 +561,6 @@ fn search(
         name: catalog.get(id).map_or_else(String::new, |t| t.name.clone()),
     };
     let outcomes = found
-        .outcomes
         .iter()
         .map(|outcome| {
             let mut fitted = problem.fit.clone();
@@ -631,7 +568,6 @@ fn search(
             fitted.drones.clone_from(&sent.drones);
             Some(OutcomeView {
                 dps: outcome.numbers.dps,
-                volley: outcome.numbers.volley,
                 cpu: outcome.numbers.cpu.into(),
                 powergrid: outcome.numbers.powergrid.into(),
                 calibration: outcome.numbers.calibration.into(),
@@ -669,22 +605,12 @@ fn search(
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(SolveResponse {
-        before: NumbersView {
-            dps: before.dps,
-            volley: before.volley,
-        },
+    Some(Ok(SolveResponse {
+        before: NumbersView { dps: before.dps },
         outcomes,
-        proven: found.proven,
-        rejected: RejectedView {
-            cpu: found.rejected.cpu,
-            powergrid: found.rejected.powergrid,
-            calibration: found.rejected.calibration,
-            budget: found.rejected.budget,
-        },
-        candidates: problem.candidates.len() + problem.rigs.len(),
+        candidates: problem.types().len(),
         abyssals_seen: listings.seen,
-    })
+    }))
 }
 
 /// The newest market average of each type that has one.
