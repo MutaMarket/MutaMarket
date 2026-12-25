@@ -244,6 +244,8 @@ export function solveBody(fit: Fit, options: SolveOptions, ignored: Ignored[] = 
   };
 }
 
+export type SolveBody = ReturnType<typeof solveBody>;
+
 /** The fit with one slot of a rack set to a type, or emptied. */
 export function withSlot(fit: Fit, rack: Rack, index: number, type: TypeRef | null): Fit {
   if (rack === 'rigs') {
@@ -280,10 +282,30 @@ export function gain(before: number, after: number): number {
   return before > 0 ? (after - before) / before : 0;
 }
 
-/** What each point gained costs: ISK per DPS over the fit as it was.
- * Null when nothing is gained or nothing is priced. */
-export function pricePerPoint(price: number, before: number, after: number): number | null {
-  return price > 0 && after > before ? price / (after - before) : null;
+/** A set and where it stands among the others. */
+export interface Step {
+  outcome: Outcome;
+  /** Its damage as a share of the best set's. */
+  share: number;
+  /** What each DPS costs, in ISK, over the next cheaper set; for the cheapest, over the fit as it
+   * was. Null when nothing is gained or nothing costs more. */
+  perPoint: number | null;
+}
+
+/** The solver's sets, best first, each compared with the next cheaper one. */
+export function ladder(solution: Solution): Step[] {
+  const { before, outcomes } = solution;
+  const best = outcomes[0]?.dps ?? 0;
+  return outcomes.map((outcome, index) => {
+    const below = outcomes[index + 1] ?? { dps: before.dps, price: 0 };
+    const more = outcome.dps - below.dps;
+    const cost = outcome.price - below.price;
+    return {
+      outcome,
+      share: best > 0 ? outcome.dps / best : 0,
+      perPoint: more > 0 && cost > 0 ? cost / more : null,
+    };
+  });
 }
 
 const intlMillions = new Intl.NumberFormat('en-US', {
@@ -376,12 +398,8 @@ export function simulateFit(fit: Fit): Promise<Answer<Simulation>> {
   return post('/api/fitting/fit', { fit });
 }
 
-export function solve(
-  fit: Fit,
-  options: SolveOptions,
-  ignored: Ignored[] = [],
-): Promise<Answer<Solution>> {
-  return post('/api/fitting/solve', solveBody(fit, options, ignored));
+export function solve(body: SolveBody): Promise<Answer<Solution>> {
+  return post('/api/fitting/solve', body);
 }
 
 /** Types a slot takes whose names hold `query`; nothing below the API's minimum. */

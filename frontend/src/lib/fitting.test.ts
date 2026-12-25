@@ -6,8 +6,8 @@ import {
   groupPicks,
   hasBudget,
   isOver,
-  pricePerPoint,
   iskBudget,
+  ladder,
   needsBudget,
   readIgnored,
   searchTypes,
@@ -27,6 +27,7 @@ import {
   withoutExtra,
   type Fit,
   type FitModule,
+  type Outcome,
   type Pick,
 } from './fitting';
 
@@ -192,9 +193,6 @@ describe('readouts', () => {
   it('formats gains, stats and resources', () => {
     expect(gain(2000, 2500)).toBe(0.25);
     expect(gain(0, 2500)).toBe(0);
-    expect(pricePerPoint(9_000_000, 2000, 2300)).toBe(30_000);
-    expect(pricePerPoint(0, 2000, 2300)).toBeNull();
-    expect(pricePerPoint(9_000_000, 2000, 2000)).toBeNull();
     expect(toMillionsOfIsk(9_400_000)).toBe('9.40');
     expect(toMillionsOfIsk(236_000)).toBe('0.24');
     expect(toMillionsOfIsk(1_250_000_000)).toBe('1,250.00');
@@ -206,6 +204,31 @@ describe('readouts', () => {
     expect(toResource({ used: 9222, output: 16125 })).toBe('9,222 / 16,125');
     expect(isOver({ used: 751, output: 750 })).toBe(true);
     expect(isOver({ used: 750, output: 750 })).toBe(false);
+  });
+});
+
+describe('ladder', () => {
+  const set = (dps: number, price: number) => ({ dps, price }) as Outcome;
+  const solution = (outcomes: Outcome[]) => ({
+    before: { dps: 2000 },
+    outcomes,
+    candidates: 4,
+    abyssals_seen: 0,
+  });
+
+  it('compares each set with the next cheaper one, the cheapest with the fit', () => {
+    const sets = [set(2500, 900_000_000), set(2400, 400_000_000), set(2100, 10_000_000)];
+    expect(ladder(solution(sets))).toEqual([
+      { outcome: sets[0], share: 1, perPoint: 5_000_000 },
+      { outcome: sets[1], share: 0.96, perPoint: 1_300_000 },
+      { outcome: sets[2], share: 0.84, perPoint: 100_000 },
+    ]);
+  });
+
+  it('has no price for a step that gains nothing or costs nothing', () => {
+    expect(ladder(solution([set(1900, 5_000_000)]))[0].perPoint).toBeNull();
+    expect(ladder(solution([set(2100, 0)]))[0].perPoint).toBeNull();
+    expect(ladder(solution([]))).toEqual([]);
   });
 });
 
@@ -260,9 +283,15 @@ describe('calls', () => {
       'fetch',
       vi.fn(async () => new Response('Bad Gateway', { status: 502 })),
     );
-    expect(await solve(fit(), defaultSolveOptions())).toEqual({ ok: false, message: '' });
+    expect(await solve(solveBody(fit(), defaultSolveOptions()))).toEqual({
+      ok: false,
+      message: '',
+    });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
-    expect(await solve(fit(), defaultSolveOptions())).toEqual({ ok: false, message: '' });
+    expect(await solve(solveBody(fit(), defaultSolveOptions()))).toEqual({
+      ok: false,
+      message: '',
+    });
   });
 
   it('searches from two letters on', async () => {

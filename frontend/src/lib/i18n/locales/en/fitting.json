@@ -59,14 +59,12 @@
     "budgetHint": "With a budget, modules without a known price are left out.",
     "refit": "Replace the fitted damage modules",
     "ignoreDrones": "Ignore drone damage",
-    "solve": "Find the best modules",
     "solving": "Searching...",
     "ownedFitted": "Include modules fitted to a ship",
     "ownedAssetSafety": "Include modules in asset safety",
     "ownedAtEstimate": "Count them at their estimated value",
     "groups": {
       "budget": "Budget",
-      "candidates": "Modules to try",
       "fit": "Fit"
     },
     "budgetRequired": "Set a budget per module or in total to search contracts."
@@ -74,8 +72,7 @@
   "results": {
     "none": "Nothing to fit: no free slot takes a damage module within these limits.",
     "summary": "{candidates} modules and {abyssals} abyssal modules tried.",
-    "proven": "The first set is proven to be the best.",
-    "cheaperProven": "Each of the others is the best at its price or below.",
+    "proven": "Every set is proven to be the best at its price or below.",
     "use": "Use this fit",
     "owned": "owned",
     "noPrice": "no price",
@@ -84,14 +81,16 @@
     "columns": {
       "gain": "Gain",
       "price": "Price",
-      "perDps": "M ISK per DPS",
+      "step": "M ISK per extra DPS",
       "modules": "Modules"
     },
-    "expand": "Show or hide the modules of set {number}"
+    "expand": "Show or hide the modules of set {number}",
+    "stepHint": "The price per extra DPS is over the next cheaper set, for the cheapest over your fit as it is.",
+    "fitted": "On your fit",
+    "retry": "Try again"
   },
   "errors": {
-    "failed": "The simulator did not answer. Try again in a moment.",
-    "solveTitle": "No result"
+    "failed": "The simulator did not answer. Try again in a moment."
   },
   "peek": {
     "loading": "Loading module...",
@@ -111,7 +110,7 @@
     "step2Title": "Adjust it",
     "step2Body": "Click an empty slot to add a module, the X to take one off. DPS, volley, EHP, CPU and powergrid update with every change.",
     "step3Title": "Let the solver search",
-    "step3Body": "Set a budget, pick what it may try (market modules, abyssal modules on contracts, your own) and press Find the best modules. It fills the free low and rig slots with the damage modules that give the most.",
+    "step3Body": "Set a budget and pick what it may try: market modules, abyssal modules on contracts, your own. It fills the free low and rig slots with the damage modules that give the most, and searches again with every change.",
     "step4Title": "Compare and take a set",
     "step4Body": "The sets come best first with their price and what each point of damage costs. Open one to see its modules, ignore a module that is gone, then use the set or copy it as EFT.",
     "note": "Numbers assume all skills at level V. Cargo and items the simulator does not know stay in the fit text and come back when you copy it."
