@@ -1,5 +1,5 @@
 //! Rescore of stored rolls, for after a change to the roll math, the bar
-//! rules or a correction to a mutaplasmid's range (see
+//! rules, a correction to a mutaplasmid's range or a new virtual attribute (see
 //! `src/modules/rescore.rs`). Run it after the reference data is reseeded.
 //!
 //! Usage:
@@ -26,8 +26,12 @@ async fn main() -> Result<(), sqlx::Error> {
     let reference = ReferenceData::from_tables(db::reference::load_reference(&pool).await?);
     let outcome = rescore(&pool, &reference, mutaplasmid, dry_run).await?;
     println!(
-        "{} rolls on {} of {} modules change ({} skipped: no mutation context)",
-        outcome.changed_rolls, outcome.changed_modules, outcome.modules, outcome.skipped,
+        "{} rolls change and {} are added on {} of {} modules ({} skipped: no mutation context)",
+        outcome.changed_rolls,
+        outcome.added_rolls,
+        outcome.changed_modules,
+        outcome.modules,
+        outcome.skipped,
     );
     println!(
         "{}",

@@ -33,13 +33,22 @@ const FEATURE_GROUPS: &[(&[&str], &[&str])] = &[
     // Turret damage mods
     (
         &[
-            "Abyssal Heat Sink",
             "Abyssal Gyrostabilizer",
-            "Abyssal Magnetic Field Stabilizer",
             "Abyssal Entropic Radiation Sink",
             "Abyssal Vorton Tuning System",
         ],
         &["cpu", "damageMultiplier", "speedMultiplier"],
+    ),
+    // Turret damage mods with variants that boost drones too, which came to
+    // the game after the legacy seeder
+    (
+        &["Abyssal Heat Sink", "Abyssal Magnetic Field Stabilizer"],
+        &[
+            "cpu",
+            "damageMultiplier",
+            "speedMultiplier",
+            "droneDamageBonus",
+        ],
     ),
     // Ballistic control systems
     (
