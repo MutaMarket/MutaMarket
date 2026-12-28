@@ -833,7 +833,19 @@ async fn attribute_seed_covers_the_groups_newer_than_the_legacy_seeder() {
         "maxRangeBonus",
         "trackingSpeedBonus",
     ];
-    let expected: [(i64, &str, Vec<&str>); 8] = [
+    let drone_boosting = vec![
+        "cpu",
+        "damageMultiplier",
+        "droneDamageBonus",
+        "speedMultiplier",
+    ];
+    let expected: [(i64, &str, Vec<&str>); 10] = [
+        (990_000_149, "Abyssal Heat Sink", drone_boosting.clone()),
+        (
+            990_000_150,
+            "Abyssal Magnetic Field Stabilizer",
+            drone_boosting,
+        ),
         (
             990_000_141,
             "Small Abyssal Remote Armor Repairer",
