@@ -5,11 +5,14 @@
 //! to be ingested again. This scores what is already stored, without ESI:
 //! everything depends only on the rolled values and the module's
 //! mutaplasmid and source type, all of which are in the database.
+//!
+//! Virtual attributes are never rolled, so one that a mutaplasmid gained
+//! since the ingest is added with the source type's value.
 
 use sqlx::{PgPool, Row};
 
 use crate::mutation::reference::{ContextCache, ReferenceData};
-use crate::mutation::{DogmaAttribute, average_fraction, calculate};
+use crate::mutation::{AttributeMutationResult, DogmaAttribute, average_fraction, calculate};
 
 /// Scores closer than this are the same: imported legacy rows carry fewer
 /// digits than we compute. It is the tolerance the math is held to.
@@ -23,12 +26,23 @@ const WRITE_BATCH: usize = 5_000;
 pub struct Rescored {
     /// Modules looked at.
     pub modules: usize,
-    /// Modules with at least one score that differs.
+    /// Modules with at least one score that differs or roll that is added.
     pub changed_modules: usize,
     /// Rolls whose scores differ.
     pub changed_rolls: usize,
+    /// Virtual rolls that were not stored yet.
+    pub added_rolls: usize,
     /// Modules whose mutaplasmid and source type do not go together.
     pub skipped: usize,
+}
+
+/// Virtual rolls to add.
+#[derive(Default)]
+struct Added {
+    types: Vec<i64>,
+    values: Vec<f64>,
+    base_values: Vec<f64>,
+    rolls: Rolls,
 }
 
 #[derive(Default)]
@@ -41,12 +55,24 @@ struct Rolls {
     bars: Vec<i16>,
 }
 
+impl Rolls {
+    fn push(&mut self, module: i64, result: &AttributeMutationResult) {
+        self.modules.push(module);
+        self.attributes.push(result.attribute_id);
+        self.fractions.push(result.fraction);
+        self.fractions_type.push(result.fraction_type);
+        self.fractions_absolute.push(result.fraction_absolute);
+        self.bars.push(result.bar.as_int() as i16);
+    }
+}
+
 fn differs(a: f64, b: f64) -> bool {
     (a - b).abs() > SAME_SCORE
 }
 
 /// Rescores every module whose mutaplasmid's name contains `mutaplasmid`
-/// (all of them when empty), and writes what differs unless `dry_run`.
+/// (all of them when empty), and writes what differs or is missing unless
+/// `dry_run`.
 pub async fn rescore(
     pool: &PgPool,
     reference: &ReferenceData,
@@ -56,7 +82,8 @@ pub async fn rescore(
     let mut contexts = ContextCache::new(reference);
     let rows = sqlx::query(
         "select ma.module_id, ma.attribute_id, ma.value, ma.fraction, ma.fraction_type,
-                ma.fraction_absolute, ma.bar, m.mutaplasmid_id, m.source_type_id
+                ma.fraction_absolute, ma.bar, m.type_id, m.mutaplasmid_id,
+                m.source_type_id
          from mutated_attributes ma
          join modules m on m.id = ma.module_id
          join mutaplasmids mp on mp.id = m.mutaplasmid_id
@@ -69,6 +96,7 @@ pub async fn rescore(
 
     let mut outcome = Rescored::default();
     let mut rolls = Rolls::default();
+    let mut added = Added::default();
     let mut averages: (Vec<i64>, Vec<Option<f64>>) = Default::default();
 
     for module in rows.chunk_by(|a, b| a.get::<i64, _>("module_id") == b.get::<i64, _>("module_id"))
@@ -82,13 +110,28 @@ pub async fn rescore(
             outcome.skipped += 1;
             continue;
         };
-        let values: Vec<DogmaAttribute> = module
+        let mut values: Vec<DogmaAttribute> = module
             .iter()
             .map(|row| DogmaAttribute {
                 attribute_id: row.get("attribute_id"),
                 value: row.get("value"),
             })
             .collect();
+        let missing: Vec<DogmaAttribute> = context
+            .mutaplasmid_attributes
+            .iter()
+            .filter(|attribute| {
+                attribute.is_virtual
+                    && values
+                        .iter()
+                        .all(|value| value.attribute_id != attribute.attribute_id)
+            })
+            .map(|attribute| DogmaAttribute {
+                attribute_id: attribute.attribute_id,
+                value: context.source_value(attribute.attribute_id).unwrap_or(0.0),
+            })
+            .collect();
+        values.extend(&missing);
         let results = calculate(context, &values);
 
         let before = rolls.modules.len();
@@ -103,21 +146,28 @@ pub async fn rescore(
                 || differs(row.get("fraction_absolute"), result.fraction_absolute)
                 || row.get::<i16, _>("bar") != bar
             {
-                rolls.modules.push(id);
-                rolls.attributes.push(attribute_id);
-                rolls.fractions.push(result.fraction);
-                rolls.fractions_type.push(result.fraction_type);
-                rolls.fractions_absolute.push(result.fraction_absolute);
-                rolls.bars.push(bar);
+                rolls.push(id, result);
             }
         }
-        if rolls.modules.len() > before {
+        let rescored = rolls.modules.len() > before;
+        if rescored {
             averages.0.push(id);
             averages.1.push(average_fraction(&results));
         }
+        for result in results.iter().filter(|result| {
+            missing
+                .iter()
+                .any(|value| value.attribute_id == result.attribute_id)
+        }) {
+            added.types.push(module[0].get("type_id"));
+            added.values.push(result.value);
+            added.base_values.push(result.base_value);
+            added.rolls.push(id, result);
+        }
+        outcome.changed_modules += usize::from(rescored || !missing.is_empty());
     }
-    outcome.changed_modules = averages.0.len();
     outcome.changed_rolls = rolls.modules.len();
+    outcome.added_rolls = added.rolls.modules.len();
     if dry_run {
         return Ok(outcome);
     }
@@ -140,6 +190,30 @@ pub async fn rescore(
         .bind(&rolls.fractions_type[batch.clone()])
         .bind(&rolls.fractions_absolute[batch.clone()])
         .bind(&rolls.bars[batch])
+        .execute(&mut *tx)
+        .await?;
+    }
+    for start in (0..added.rolls.modules.len()).step_by(WRITE_BATCH) {
+        let batch = start..(start + WRITE_BATCH).min(added.rolls.modules.len());
+        // A module ingested in the meantime already has its row.
+        sqlx::query(
+            "insert into mutated_attributes
+             (module_id, attribute_id, type_id, value, base_value, fraction, fraction_type,
+              fraction_absolute, bar, is_virtual)
+             select *, true
+             from unnest($1::bigint[], $2::bigint[], $3::bigint[], $4::float8[], $5::float8[],
+                         $6::float8[], $7::float8[], $8::float8[], $9::smallint[])
+             on conflict (module_id, attribute_id) do nothing",
+        )
+        .bind(&added.rolls.modules[batch.clone()])
+        .bind(&added.rolls.attributes[batch.clone()])
+        .bind(&added.types[batch.clone()])
+        .bind(&added.values[batch.clone()])
+        .bind(&added.base_values[batch.clone()])
+        .bind(&added.rolls.fractions[batch.clone()])
+        .bind(&added.rolls.fractions_type[batch.clone()])
+        .bind(&added.rolls.fractions_absolute[batch.clone()])
+        .bind(&added.rolls.bars[batch])
         .execute(&mut *tx)
         .await?;
     }
