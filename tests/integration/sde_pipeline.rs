@@ -14,6 +14,9 @@ use mutamarket::sde::enrich::{
 };
 use mutamarket::sde::statistics::{compute_abyssal_statistics, compute_statistics};
 
+/// `droneDamageBonus`.
+const DRONE_DAMAGE_BONUS: i64 = 1255;
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= f64::max(1e-9, a.abs() * 1e-9)
 }
@@ -288,6 +291,47 @@ fn enrichment_reconstructs_the_derived_and_virtual_fixture_rows() {
             expected.high_is_good, actual.high_is_good,
             "attribute {id} high_is_good"
         );
+    }
+
+    // Drone damage on heat sinks and magnetic field stabilizers is newer
+    // than the legacy seeder, so the dump has no rows for it.
+    let names: BTreeMap<i64, &str> = original
+        .mutaplasmids
+        .iter()
+        .map(|mutaplasmid| (mutaplasmid.id, mutaplasmid.name.as_str()))
+        .collect();
+    let (newer, legacy): (Vec<_>, Vec<_>) =
+        stripped.mutaplasmid_attributes.drain(..).partition(|row| {
+            let name = names[&row.mutaplasmid_id];
+            row.attribute_id == DRONE_DAMAGE_BONUS
+                && (name.contains("Heat Sink") || name.contains("Magnetic Field Stabilizer"))
+        });
+    stripped.mutaplasmid_attributes = legacy;
+    let mut newer_names: Vec<_> = newer.iter().map(|row| names[&row.mutaplasmid_id]).collect();
+    newer_names.sort_unstable();
+    assert_eq!(
+        newer_names,
+        [
+            "Decayed Heat Sink Mutaplasmid",
+            "Decayed Magnetic Field Stabilizer Mutaplasmid",
+            "Glorified Decayed Heat Sink Mutaplasmid",
+            "Glorified Decayed Magnetic Field Stabilizer Mutaplasmid",
+            "Glorified Gravid Heat Sink Mutaplasmid",
+            "Glorified Gravid Magnetic Field Stabilizer Mutaplasmid",
+            "Glorified Unstable Heat Sink Mutaplasmid",
+            "Glorified Unstable Magnetic Field Stabilizer Mutaplasmid",
+            "Gravid Heat Sink Mutaplasmid",
+            "Gravid Magnetic Field Stabilizer Mutaplasmid",
+            "Unstable Heat Sink Mutaplasmid",
+            "Unstable Magnetic Field Stabilizer Mutaplasmid",
+        ],
+    );
+    for row in &newer {
+        assert_eq!(
+            (row.value_min, row.value_max, row.high_is_good),
+            (1.0, 1.0, Some(true)),
+        );
+        assert!(row.is_virtual);
     }
 
     // Mutaplasmid attribute rows (including the virtual and derived ones)

@@ -21,9 +21,20 @@ use crate::mutation::reference::{
 /// range back to front (min above max) on every siege mutaplasmid.
 const SIEGE_LOCAL_LOGISTICS_DURATION: i64 = 2346;
 
-/// `droneDamageBonus` — shown as a fixed 1x "roll" on Ballistic Control
-/// mutaplasmids so the UI can compare against source modules that have it.
+/// `droneDamageBonus` — shown as a fixed 1x "roll" on the mutaplasmids of
+/// [`DRONE_BOOSTING_UPGRADES`] so the UI can compare against source modules
+/// that have it.
 const DRONE_DAMAGE_BONUS: i64 = 1255;
+
+/// The weapon upgrades with faction variants that also boost drones. Legacy
+/// knew the Ballistic Controls only ('Hivaa Saitsuo'); the Heat Sinks
+/// ('Neophyte', 'Disciple') and Magnetic Field Stabilizers ('Argyreos',
+/// 'Khryseos') came to the game after it.
+const DRONE_BOOSTING_UPGRADES: [&str; 3] = [
+    "%Ballistic Control%",
+    "%Heat Sink%",
+    "%Magnetic Field Stabilizer%",
+];
 
 /// `capacitorCapacityMultiplier` — shown as a fixed 1x "roll" on
 /// Microwarpdrive mutaplasmids for the same reason.
@@ -44,10 +55,12 @@ pub fn apply_ccp_corrections(tables: &mut ReferenceTables) {
     }
 }
 
-/// Fixed 1x-1x virtual attributes the legacy app attaches to some
-/// mutaplasmid families.
+/// Fixed 1x-1x virtual attributes attached to some mutaplasmid families,
+/// like the legacy app does.
 pub fn add_virtual_attributes(tables: &mut ReferenceTables) {
-    add_virtual_attribute(tables, "%Ballistic Control%", DRONE_DAMAGE_BONUS);
+    for pattern in DRONE_BOOSTING_UPGRADES {
+        add_virtual_attribute(tables, pattern, DRONE_DAMAGE_BONUS);
+    }
     add_virtual_attribute(tables, "%Microwarpdrive%", CAPACITOR_CAPACITY_MULTIPLIER);
 }
 
