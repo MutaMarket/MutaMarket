@@ -50,7 +50,7 @@ futures-util = "0.3"
 # textures (PNG) and character portraits (JPEG, the image server's one
 # exception).
 resvg = { version = "0.51", default-features = false, features = [
-    "text",
+    "fontdb",
     "raster-images",
 ] }
 # Glyph advances and the ascender, for the text measuring the legacy did
