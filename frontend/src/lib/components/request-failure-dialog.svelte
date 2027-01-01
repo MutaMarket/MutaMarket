@@ -71,10 +71,8 @@
           </span>
         </Dialog.Title>
         <Dialog.Description>
-          {relativeTime(failureAt(shown) - now)} · {shown.occurred_at} · {t(
-            'admin.requestFailures.took',
-            { ms: shown.duration_ms },
-          )}
+          {relativeTime(failureAt(shown) - now)} · {shown.occurred_at} ·
+          {t('admin.requestFailures.took', { ms: shown.duration_ms })}
         </Dialog.Description>
       </Dialog.Header>
 
@@ -107,8 +105,9 @@
               {/if}
             </span>
             {#if body}
-              <pre
-                class="max-h-64 overflow-auto rounded bg-card-2 p-3 font-mono text-xs">{body}</pre>
+              <pre class="max-h-64 overflow-auto rounded bg-card-2 p-3 font-mono text-xs">{
+                body
+              }</pre>
             {:else}
               <p class="text-sm text-muted-foreground">{t('admin.requestFailures.noBody')}</p>
             {/if}

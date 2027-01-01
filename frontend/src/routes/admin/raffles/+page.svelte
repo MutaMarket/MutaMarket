@@ -115,7 +115,8 @@
           bind:value={form.codes}
           class="border-input bg-background min-h-24 w-full rounded-md border px-3 py-2 font-mono text-sm"
           placeholder={t('admin.raffles.codesPlaceholder')}
-          required></textarea>
+          required
+        ></textarea>
         <p class="text-muted-foreground text-xs">{t('admin.raffles.codesHint')}</p>
       </div>
 
@@ -214,9 +215,9 @@
                 size="icon"
                 variant="ghost"
                 class="size-7"
-                aria-label={revealed.has(item.id)
-                  ? t('admin.raffles.hideCode')
-                  : t('admin.raffles.showCode')}
+                aria-label={
+                  revealed.has(item.id) ? t('admin.raffles.hideCode') : t('admin.raffles.showCode')
+                }
                 onclick={() => toggleReveal(item.id)}
               >
                 {#if revealed.has(item.id)}

@@ -67,18 +67,20 @@
 </script>
 
 <PageMeta
-  title={data.panel
-    ? t('meta.personalModules.titleWithType', { type: data.panel.type_name })
-    : t('meta.personalModules.title')}
+  title={
+    data.panel
+      ? t('meta.personalModules.titleWithType', { type: data.panel.type_name })
+      : t('meta.personalModules.title')
+  }
   description={t('meta.personalModules.description')}
   keywords="contracts, public, search, find"
 />
 
 <PageHeader
   title={t('modules.personalPage.title')}
-  subtitle={activeCharacter
-    ? t('modules.personalPage.actingAs', { name: activeCharacter.name })
-    : null}
+  subtitle={
+    activeCharacter ? t('modules.personalPage.actingAs', { name: activeCharacter.name }) : null
+  }
   stats={scopedModuleStats(
     [countStat(t('modules.personalPage.owned'), data.personal.stats.total_count, 'primary')],
     data.personal.stats,

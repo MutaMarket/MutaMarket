@@ -172,11 +172,13 @@
       {definition}
       ariaLabel={title}
       height={HEIGHT}
-      onSelect={onSelect
-        ? (point) => {
-            if (point) onSelect(Number(point.xValue));
-          }
-        : undefined}
+      onSelect={
+        onSelect
+          ? (point) => {
+              if (point) onSelect(Number(point.xValue));
+            }
+          : undefined
+      }
     />
   {/if}
 </div>

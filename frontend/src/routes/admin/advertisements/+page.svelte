@@ -255,7 +255,8 @@
             </span>
           </span>
           <span class="block truncate text-xs text-muted-foreground">
-            {schedule(advertisement)} · {t('admin.advertisements.priorityValue', {
+            {schedule(advertisement)} ·
+            {t('admin.advertisements.priorityValue', {
               priority: advertisement.priority,
             })}
             {#if advertisement.link}

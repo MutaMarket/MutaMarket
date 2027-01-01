@@ -18,11 +18,13 @@
 {#if alternatives.length > 0}
   <p class="text-sm">
     {t('docs.schema.oneOf')}
-    {#each alternatives as alternative, index (alternative)}<a
-        class="font-mono"
-        href="#schema-{alternative}">{alternative}</a
-      >{#if index < alternatives.length - 1},
-      {/if}{/each}
+    {#each alternatives as alternative, index (alternative)}
+      <a class="font-mono" href="#schema-{alternative}">{alternative}</a>{#if
+        index < alternatives.length - 1
+      }
+        ,
+      {/if}
+    {/each}
   </p>
 {:else if fields.length > 0}
   <table>

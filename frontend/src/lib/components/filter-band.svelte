@@ -300,7 +300,12 @@
         {#if variant === 'character'}
           <!-- The legacy CharacterModuleAvailability radio. -->
           <div class="flex rounded-[7px] border border-border bg-card-2 p-0.5">
-            {#each [[false, t('forms.filters.modulesForSale')], [true, t('forms.filters.modulesCreated')]] as [created, label] (label)}
+            {#each
+              [
+                [false, t('forms.filters.modulesForSale')],
+                [true, t('forms.filters.modulesCreated')],
+              ] as [created, label] (label)
+            }
               <a
                 href={target({ ...search, created: created === true })}
                 data-sveltekit-reset={false}
@@ -316,7 +321,13 @@
         {/if}
         {#if marketPage}
           <div class="flex rounded-[7px] border border-border bg-card-2 p-0.5">
-            {#each [[null, t('common.labels.all')], ['item_exchange', t('forms.filters.itemExchange')], ['auction', t('forms.filters.auction')]] as [value, label] (label)}
+            {#each
+              [
+                [null, t('common.labels.all')],
+                ['item_exchange', t('forms.filters.itemExchange')],
+                ['auction', t('forms.filters.auction')],
+              ] as [value, label] (label)
+            }
               <a
                 href={target({ ...search, contractType: value })}
                 data-sveltekit-reset={false}

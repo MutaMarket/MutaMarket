@@ -7,7 +7,9 @@
   let { title }: { title: string } = $props();
 </script>
 
-<svelte:head><title>{documentTitle(title)}</title></svelte:head>
+<svelte:head>
+  <title>{documentTitle(title)}</title>
+</svelte:head>
 
 <section class="placeholder">
   <h1>{title}</h1>

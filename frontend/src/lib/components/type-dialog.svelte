@@ -61,9 +61,11 @@
 
 {#snippet typeLink(active: boolean)}
   <div
-    class={active
-      ? 'grid size-5 place-items-center rounded border border-primary bg-primary text-foreground'
-      : 'grid size-5 place-items-center rounded border border-border text-foreground *:opacity-0'}
+    class={
+      active
+        ? 'grid size-5 place-items-center rounded border border-primary bg-primary text-foreground'
+        : 'grid size-5 place-items-center rounded border border-border text-foreground *:opacity-0'
+    }
   >
     <span aria-hidden="true">{'✓'}</span>
   </div>
@@ -81,9 +83,11 @@
           <img
             alt=""
             class="size-6 rounded-sm"
-            src={stem !== null
-              ? iconSrc(stem)
-              : `https://images.evetech.net/types/${currentTypeId}/icon?size=64`}
+            src={
+              stem !== null
+                ? iconSrc(stem)
+                : `https://images.evetech.net/types/${currentTypeId}/icon?size=64`
+            }
           />
         {/if}
         <span class="truncate">{label}</span>

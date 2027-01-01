@@ -232,7 +232,7 @@
             <div
               class="grid place-items-center items-center justify-center gap-2"
               style="grid-template-columns: repeat({Math.min(contract.modules.length, 3) ||
-                1}, 2rem)"
+              1}, 2rem)"
             >
               <!-- Keyed by position, not id: the types fallback carries
 							     one entry per item row, so a contract holding two of the
@@ -276,9 +276,9 @@
         </Table.Row>
       {:else}
         <Table.Row>
-          <Table.Cell colspan={CONTRACT_COLUMNS.length} class="p-4 text-center"
-            >{t('forms.baseTable.noResults')}</Table.Cell
-          >
+          <Table.Cell colspan={CONTRACT_COLUMNS.length} class="p-4 text-center">
+            {t('forms.baseTable.noResults')}
+          </Table.Cell>
         </Table.Row>
       {/each}
     </Table.Body>

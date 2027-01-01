@@ -122,7 +122,8 @@
         characters: n(data.overview.characters_count),
       })}
     </span>
-    <span>{t('stats.overview.telemetryAsOf', { time: syncLabel(data.overview.refreshed_at) })}</span
-    >
+    <span>
+      {t('stats.overview.telemetryAsOf', { time: syncLabel(data.overview.refreshed_at) })}
+    </span>
   </div>
 </div>

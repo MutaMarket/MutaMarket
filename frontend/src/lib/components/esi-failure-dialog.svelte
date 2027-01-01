@@ -77,10 +77,8 @@
           </span>
         </Dialog.Title>
         <Dialog.Description>
-          {relativeTime(failureAt(shown) - now)} · {shown.occurred_at} · {t(
-            'admin.esiFailures.took',
-            { ms: shown.duration_ms },
-          )}
+          {relativeTime(failureAt(shown) - now)} · {shown.occurred_at} ·
+          {t('admin.esiFailures.took', { ms: shown.duration_ms })}
         </Dialog.Description>
       </Dialog.Header>
 
@@ -141,8 +139,9 @@
               {/if}
             </span>
             {#if responseBody}
-              <pre
-                class="max-h-64 overflow-auto rounded bg-card-2 p-3 font-mono text-xs">{responseBody}</pre>
+              <pre class="max-h-64 overflow-auto rounded bg-card-2 p-3 font-mono text-xs">{
+                responseBody
+              }</pre>
             {:else}
               <p class="text-sm text-muted-foreground">{t('admin.esiFailures.noBody')}</p>
             {/if}
@@ -167,8 +166,9 @@
           <div class="flex flex-col gap-1">
             <span class="hud-label">{t('admin.esiFailures.requestBody')}</span>
             {#if requestBody}
-              <pre
-                class="max-h-48 overflow-auto rounded bg-card-2 p-3 font-mono text-xs">{requestBody}</pre>
+              <pre class="max-h-48 overflow-auto rounded bg-card-2 p-3 font-mono text-xs">{
+                requestBody
+              }</pre>
             {:else}
               <p class="text-sm text-muted-foreground">{t('admin.esiFailures.notCaptured')}</p>
             {/if}

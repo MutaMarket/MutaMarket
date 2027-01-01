@@ -166,9 +166,9 @@
           {#if bias}
             <div class="flex flex-col gap-1 border-l border-border p-4">
               <span class="hud-label">{t('stats.estimators.biasScore')}</span>
-              <span class="hud-readout text-lg uppercase {bias.class}"
-                >{scoreLabel(bias.label)}</span
-              >
+              <span class="hud-readout text-lg uppercase {bias.class}">
+                {scoreLabel(bias.label)}
+              </span>
               <span class="text-xs text-muted-foreground tabular-nums">
                 {t('stats.estimators.samples', { count: totalSamples })}
               </span>

@@ -53,16 +53,20 @@
 </script>
 
 <PageHeader
-  title={historic
-    ? t('meta.historicSales.title')
-    : archive
-      ? t('nav.menu.allModules')
-      : t('modules.browser.titleMarket')}
-  subtitle={historic
-    ? t('modules.browser.subtitleHistoric')
-    : archive
-      ? t('modules.browser.subtitleArchive')
-      : t('modules.browser.subtitleMarket')}
+  title={
+    historic
+      ? t('meta.historicSales.title')
+      : archive
+        ? t('nav.menu.allModules')
+        : t('modules.browser.titleMarket')
+  }
+  subtitle={
+    historic
+      ? t('modules.browser.subtitleHistoric')
+      : archive
+        ? t('modules.browser.subtitleArchive')
+        : t('modules.browser.subtitleMarket')
+  }
   {stats}
 >
   {#snippet icon()}

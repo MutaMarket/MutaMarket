@@ -100,7 +100,7 @@
             <div class="flex flex-wrap items-center gap-2">
               <span
                 class="border px-2 py-0.5 font-mono text-xs {METHOD_COLOR[operation.method] ??
-                  'text-muted-foreground border-border'}"
+                'text-muted-foreground border-border'}"
               >
                 {operation.method}
               </span>
@@ -172,11 +172,9 @@
                     {/if}
                   </div>
                   {#if response.example}
-                    <pre class="overflow-x-auto p-3 font-mono text-xs">{JSON.stringify(
-                        response.example,
-                        null,
-                        2,
-                      )}</pre>
+                    <pre class="overflow-x-auto p-3 font-mono text-xs">{
+                      JSON.stringify(response.example, null, 2)
+                    }</pre>
                   {/if}
                 </div>
               {/each}

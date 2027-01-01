@@ -61,8 +61,10 @@
 
 <PageMeta
   title={data.page.collection.name}
-  description={data.page.collection.description ||
-    t('meta.collection.description', { name: data.page.collection.name })}
+  description={
+    data.page.collection.description ||
+    t('meta.collection.description', { name: data.page.collection.name })
+  }
   image={collectionOgImage(data.page.collection.id)}
   keywords={[data.page.collection.name, 'collection', 'modules']}
 />

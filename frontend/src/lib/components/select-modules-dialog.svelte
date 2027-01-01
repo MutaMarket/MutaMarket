@@ -172,8 +172,9 @@
       {/if}
     </div>
     <Dialog.Footer class="border-t border-border p-4">
-      <Button variant="secondary" onclick={() => (open = false)}>{t('common.actions.close')}</Button
-      >
+      <Button variant="secondary" onclick={() => (open = false)}>
+        {t('common.actions.close')}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

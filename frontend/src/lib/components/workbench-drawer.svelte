@@ -501,15 +501,15 @@
                                     onclick={() => openContractInGame(entry.module.contract?.id)}
                                   >
                                     <ExternalLink class="size-4" />
-                                    <span class="sr-only"
-                                      >{t('modules.menu.openContractIngame')}</span
-                                    >
+                                    <span class="sr-only">
+                                      {t('modules.menu.openContractIngame')}
+                                    </span>
                                   </Button>
                                 {/snippet}
                               </Tooltip.Trigger>
-                              <Tooltip.Content
-                                >{t('modules.menu.openContractIngame')}</Tooltip.Content
-                              >
+                              <Tooltip.Content>
+                                {t('modules.menu.openContractIngame')}
+                              </Tooltip.Content>
                             </Tooltip.Root>
                           {/if}
                           <DropdownMenu.Root>
@@ -543,15 +543,15 @@
                                   onclick={() => removeFromWorkbench(entry.id)}
                                 >
                                   <X class="size-4" />
-                                  <span class="sr-only"
-                                    >{t('modules.menu.removeFromWorkbench')}</span
-                                  >
+                                  <span class="sr-only">
+                                    {t('modules.menu.removeFromWorkbench')}
+                                  </span>
                                 </Button>
                               {/snippet}
                             </Tooltip.Trigger>
-                            <Tooltip.Content
-                              >{t('modules.menu.removeFromWorkbench')}</Tooltip.Content
-                            >
+                            <Tooltip.Content>
+                              {t('modules.menu.removeFromWorkbench')}
+                            </Tooltip.Content>
                           </Tooltip.Root>
                         </div>
                       </td>

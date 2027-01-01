@@ -162,8 +162,9 @@
       <p class="relative mt-5 max-w-prose text-muted-foreground">
         {#if status === 404}
           <Trans key="errors.notFound.body">
-            {#snippet query()}<strong class="break-all text-foreground">{page.url.pathname}</strong
-              >{/snippet}
+            {#snippet query()}
+              <strong class="break-all text-foreground">{page.url.pathname}</strong>
+            {/snippet}
           </Trans>
         {:else if status === 400}
           <Trans key="errors.badRequest.body">

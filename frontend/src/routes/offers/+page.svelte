@@ -75,7 +75,9 @@
             <span class="flex items-center gap-2 text-sm font-medium">
               <span class="truncate">{offer.module.type_name}</span>
               {#if !offer.is_read}
-                <span class="size-2 shrink-0 rounded-full bg-primary" title={t('offers.table.new')}
+                <span
+                  class="size-2 shrink-0 rounded-full bg-primary"
+                  title={t('offers.table.new')}
                 ></span>
               {/if}
             </span>

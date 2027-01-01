@@ -46,7 +46,7 @@
       <div
         class="absolute top-0 bottom-0 left-0 bg-white/25"
         style="left: {50 - attribute.type_band[0] * 50}%; right: {50 -
-          attribute.type_band[1] * 50}%"
+        attribute.type_band[1] * 50}%"
       ></div>
     {/if}
     {#if attribute.fraction_type >= 0}

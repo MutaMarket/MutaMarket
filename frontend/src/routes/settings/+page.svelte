@@ -479,9 +479,9 @@
             />
             <span class="text-lg font-medium">{notifyCharacter.name}</span>
             {#if data.settings.character_to_notify === null}
-              <span class="text-xs text-muted-foreground"
-                >{t('settings.notificationCard.default')}</span
-              >
+              <span class="text-xs text-muted-foreground">
+                {t('settings.notificationCard.default')}
+              </span>
             {/if}
           </div>
           <div class="mt-auto pt-4">
@@ -641,9 +641,11 @@
             <Button
               size="icon"
               variant="secondary"
-              aria-label={revealed.has(win.id)
-                ? t('settings.raffles.hideCode')
-                : t('settings.raffles.showCode')}
+              aria-label={
+                revealed.has(win.id)
+                  ? t('settings.raffles.hideCode')
+                  : t('settings.raffles.showCode')
+              }
               onclick={() => toggleReveal(win.id)}
             >
               {#if revealed.has(win.id)}

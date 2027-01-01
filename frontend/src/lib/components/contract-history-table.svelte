@@ -151,9 +151,9 @@
           </Table.Row>
         {:else}
           <Table.Row>
-            <Table.Cell colspan={8} class="p-4 text-center"
-              >{t('forms.baseTable.noResults')}</Table.Cell
-            >
+            <Table.Cell colspan={8} class="p-4 text-center">
+              {t('forms.baseTable.noResults')}
+            </Table.Cell>
           </Table.Row>
         {/each}
       </Table.Body>

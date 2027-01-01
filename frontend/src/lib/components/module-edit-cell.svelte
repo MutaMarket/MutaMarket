@@ -72,7 +72,8 @@
       aria-label={mode === 'note' ? t('modules.card.note') : t('modules.card.collectionNote')}
       placeholder={t('modules.card.addNotePlaceholder')}
       class="w-full resize-none border border-border bg-background px-2 py-1 text-xs focus:outline-none"
-      oninput={(event) => setDraft(module, event.currentTarget.value)}></textarea>
+      oninput={(event) => setDraft(module, event.currentTarget.value)}
+    ></textarea>
   {:else if stored.length > 0}
     <HoverCard.Root>
       <HoverCard.Trigger>
