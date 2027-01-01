@@ -1,0 +1,41 @@
+name: Rust cache
+
+# A pull request can only read its own caches and main's, and CI runs on
+# pull requests only, so main builds the dependencies here and saves them
+# for all of them.
+on:
+  push:
+    branches: [main]
+  # GitHub drops a cache nobody read for a week. Twice a week keeps it
+  # through a quiet one.
+  schedule:
+    - cron: "0 5 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-cache
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Build and save
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # The same toolchain as the Rust job in ci.yml, it is part of the
+      # cache's key.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-09
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+      - name: Clippy build
+        run: cargo clippy --all-targets
+      - name: Test build
+        run: cargo test --all-targets --no-run

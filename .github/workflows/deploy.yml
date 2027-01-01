@@ -1,8 +1,8 @@
 # Builds the api and frontend images natively for the box's x86_64 CPU,
 # publishes them to GHCR tagged with the commit sha (and `latest`), then
 # moves the production checkout to that commit and runs
-# deploy/deploy.sh there over ssh. Runs after CI passes on main; run it
-# by hand with an older sha to roll back.
+# deploy/deploy.sh there over ssh. Runs on every merge, which the checks
+# passed before; run it by hand with an older sha to roll back.
 #
 # Secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY (private key whose
 # public half is in the box's authorized_keys) and DEPLOY_KNOWN_HOSTS
@@ -10,9 +10,7 @@
 name: Deploy
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -35,13 +33,12 @@ env:
 jobs:
   resolve:
     name: Resolve commit
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.pick.outputs.sha }}
     steps:
       - id: pick
-        run: echo "sha=${{ github.event.inputs.sha || github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+        run: echo "sha=${{ github.event.inputs.sha || github.sha }}" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.image }}

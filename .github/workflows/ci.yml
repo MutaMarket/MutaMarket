@@ -1,8 +1,8 @@
 name: CI
 
+# On pull requests only: main takes nothing but an up-to-date branch whose
+# checks passed, so a merge has nothing new to check.
 on:
-  push:
-    branches: [main, next]
   pull_request:
 
 concurrency:
@@ -39,7 +39,12 @@ jobs:
         with:
           toolchain: nightly-2026-12-09
           components: rustfmt, clippy
+      # From main (rust-cache.yml): a pull request's own cache would serve
+      # nobody else.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          save-if: false
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
