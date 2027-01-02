@@ -196,12 +196,12 @@ fn render(document: &str, path: &Path) -> Option<Vec<u8>> {
 }
 
 fn rasterize(document: &str) -> Option<Vec<u8>> {
-    let options = usvg::Options {
-        fontdb: fonts::fonts().database(),
-        ..usvg::Options::default()
+    let resolvers = usvg::Resolvers {
+        font: fonts::fonts().resolver(),
+        ..usvg::Resolvers::default()
     };
 
-    let tree = usvg::Tree::from_str(document, &options).ok()?;
+    let tree = usvg::Tree::from_str(document, &usvg::Options::default(), &resolvers).ok()?;
     let size = tree.size().to_int_size();
     let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())?;
 
