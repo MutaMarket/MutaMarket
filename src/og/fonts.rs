@@ -9,9 +9,9 @@
 //! each file is registered and then looked up again in the database to
 //! learn the family name and weight it was filed under.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
-use resvg::usvg::fontdb;
+use resvg::usvg::{FontdbResolver, fontdb};
 
 /// Legacy `fonts/Rajdhani-Medium.ttf`, the default of the legacy `Text`
 /// component and therefore of nearly every label on a card.
@@ -76,15 +76,15 @@ impl LoadedFace {
 }
 
 pub struct FontSet {
-    database: Arc<fontdb::Database>,
+    resolver: FontdbResolver,
     medium: LoadedFace,
     semi_bold: LoadedFace,
     bold: LoadedFace,
 }
 
 impl FontSet {
-    pub fn database(&self) -> Arc<fontdb::Database> {
-        Arc::clone(&self.database)
+    pub fn resolver(&self) -> &FontdbResolver {
+        &self.resolver
     }
 
     pub fn face(&self, face: Face) -> &LoadedFace {
@@ -108,7 +108,7 @@ pub fn fonts() -> &'static FontSet {
         let bold = load(&mut database, BOLD);
 
         FontSet {
-            database: Arc::new(database),
+            resolver: FontdbResolver::new(move || database),
             medium,
             semi_bold,
             bold,
