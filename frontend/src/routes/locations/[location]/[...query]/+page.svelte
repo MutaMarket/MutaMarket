@@ -50,12 +50,14 @@
 </script>
 
 <PageMeta
-  title={data.panel
-    ? t('meta.location.titleWithType', {
-        type: data.panel.type_name,
-        location: data.location.name ?? name,
-      })
-    : name}
+  title={
+    data.panel
+      ? t('meta.location.titleWithType', {
+          type: data.panel.type_name,
+          location: data.location.name ?? name,
+        })
+      : name
+  }
   description={t('meta.location.description')}
   keywords="contracts, public, search, find"
 />

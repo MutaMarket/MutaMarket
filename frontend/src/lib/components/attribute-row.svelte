@@ -44,9 +44,9 @@
   </div>
   <div class="col-start-3 row-span-2 row-start-1">
     {#if settings.show_attribute_scores}
-      <span class="inline-block text-sm font-medium {attributeScoreClass(attribute)}"
-        >{attributeScoreLabel(attribute)}</span
-      >
+      <span class="inline-block text-sm font-medium {attributeScoreClass(attribute)}">
+        {attributeScoreLabel(attribute)}
+      </span>
     {/if}
   </div>
   {#if settings.attribute_bar_mode !== 'none'}

@@ -199,9 +199,11 @@
       <h1 class="text-lg font-medium">{t('collections.locationEmptyState.title')}</h1>
       <p>
         <Trans key="collections.locationEmptyState.body">
-          {#snippet link()}<a href="/personal/modules" class="text-primary hover:underline"
-              >{t('collections.locationEmptyState.importLink')}</a
-            >{/snippet}
+          {#snippet link()}
+            <a href="/personal/modules" class="text-primary hover:underline">
+              {t('collections.locationEmptyState.importLink')}
+            </a>
+          {/snippet}
         </Trans>
       </p>
     </div>

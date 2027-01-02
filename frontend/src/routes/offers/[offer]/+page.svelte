@@ -212,15 +212,14 @@
           <p class="text-sm">
             <Trans key="offers.chat.offeredPrice">
               {#snippet name()}<span class="font-medium">{offer.sender.name}</span>{/snippet}
-              {#snippet price()}<span class="font-medium text-primary"
-                  >{toIskCompact(offer.price)}</span
-                >{/snippet}
+              {#snippet price()}
+                <span class="font-medium text-primary">{toIskCompact(offer.price)}</span>
+              {/snippet}
             </Trans>
           </p>
           <p class="-mt-1.5 text-xs text-muted-foreground">
-            {t('offers.chat.forModule', { module: moduleName })} · {t(
-              'offers.chat.conversationStart',
-            )}
+            {t('offers.chat.forModule', { module: moduleName })} ·
+            {t('offers.chat.conversationStart')}
           </p>
         </div>
 
@@ -291,7 +290,8 @@
           placeholder={t('offers.chat.sendMessageTo', { name: other.name })}
           rows="1"
           class="max-h-40 grow resize-none bg-transparent px-2 py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-50"
-          onkeydown={onKeydown}></textarea>
+          onkeydown={onKeydown}
+        ></textarea>
         <Button
           type="submit"
           size="icon"

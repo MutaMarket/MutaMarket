@@ -141,15 +141,11 @@
             {t('calculator.omega.plexPackage')}
           </Label>
           <Select.Root type="single" bind:value={selectedPlexIndex}>
-            <Select.Trigger class="w-full">
-              {plexPkg.label} (${plexPkg.basePrice})
-            </Select.Trigger>
+            <Select.Trigger class="w-full">{plexPkg.label} (${plexPkg.basePrice})</Select.Trigger>
             <Select.Content>
               <Select.Group>
                 {#each PLEX_PACKAGES as pkg, index (pkg.plex)}
-                  <Select.Item value={index.toString()}>
-                    {pkg.label} (${pkg.basePrice})
-                  </Select.Item>
+                  <Select.Item value={index.toString()}>{pkg.label} (${pkg.basePrice})</Select.Item>
                 {/each}
               </Select.Group>
             </Select.Content>
@@ -180,14 +176,17 @@
           </Label>
           <Select.Root type="single" bind:value={selectedOmegaIndex}>
             <Select.Trigger class="w-full">
-              {t('calculator.omega.monthsLabel', { count: omegaPkg.months })} ({omegaPkg.regularPlex}
+              {t('calculator.omega.monthsLabel', { count: omegaPkg.months })} ({
+                omegaPkg.regularPlex
+              }
               PLEX)
             </Select.Trigger>
             <Select.Content>
               <Select.Group>
                 {#each OMEGA_PACKAGES as pkg, index (pkg.months)}
                   <Select.Item value={index.toString()}>
-                    {t('calculator.omega.monthsLabel', { count: pkg.months })} ({pkg.regularPlex} PLEX)
+                    {t('calculator.omega.monthsLabel', { count: pkg.months })} ({pkg.regularPlex}
+                    PLEX)
                   </Select.Item>
                 {/each}
               </Select.Group>
@@ -216,9 +215,7 @@
           <div class="mb-1 text-xs text-muted-foreground sm:text-sm">
             {t('calculator.omega.effectiveCostPerMonth')}
           </div>
-          <div class="text-3xl font-bold text-positive sm:text-4xl">
-            ${perMonth.toFixed(2)}
-          </div>
+          <div class="text-3xl font-bold text-positive sm:text-4xl">${perMonth.toFixed(2)}</div>
           <div class="mt-1 text-xs text-muted-foreground sm:text-sm">
             {t('calculator.omega.vsWithoutDiscounts', { price: regularPerMonth.toFixed(2) })}
           </div>
@@ -280,9 +277,9 @@
             <button
               class="group flex w-full cursor-pointer items-center justify-center gap-2 rounded border border-border bg-card-2 px-4 py-2.5 transition-colors hover:border-positive/50 hover:bg-card-1"
               onclick={copyCode}
-              title={codeCopied
-                ? t('calculator.omega.copiedTitle')
-                : t('calculator.omega.clickToCopy')}
+              title={
+                codeCopied ? t('calculator.omega.copiedTitle') : t('calculator.omega.clickToCopy')
+              }
             >
               <code class="font-mono text-lg font-bold tracking-widest">{MARKEEDRAGON_CODE}</code>
               {#if codeCopied}

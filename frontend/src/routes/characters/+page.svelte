@@ -76,9 +76,11 @@
       <span class="block text-lg font-medium">{t('characters.noneFound.heading')}</span>
       <p class="text-sm text-muted-foreground">
         <Trans key="characters.index.intro">
-          {#snippet sellLink()}<a href="/sell/modules" class="text-primary hover:underline"
-              >{t('characters.index.sellPage')}</a
-            >{/snippet}
+          {#snippet sellLink()}
+            <a href="/sell/modules" class="text-primary hover:underline">
+              {t('characters.index.sellPage')}
+            </a>
+          {/snippet}
         </Trans>
       </p>
     </div>

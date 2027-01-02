@@ -131,7 +131,8 @@
             onclick={() =>
               (checked = Object.fromEntries(
                 panel.attributes.map((attribute) => [attribute.attribute_id, !allChecked]),
-              ))}
+              ))
+            }
           >
             {allChecked ? t('modules.searchMenu.clearAll') : t('modules.searchMenu.selectAll')}
           </button>

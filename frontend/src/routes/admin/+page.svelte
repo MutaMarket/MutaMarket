@@ -142,7 +142,9 @@
   const running = $derived(jobSummary.filter((job) => job.running).length);
 </script>
 
-<svelte:head><title>{t('meta.admin.title')} - MutaMarket</title></svelte:head>
+<svelte:head>
+  <title>{t('meta.admin.title')} - MutaMarket</title>
+</svelte:head>
 
 <!-- Service character: who the background features act through
      (structure resolution, donation processing when it lands). -->
@@ -247,12 +249,14 @@
     <VitalChart
       title={t('admin.vitals.storage')}
       headline={diskPercent === null ? '—' : `${diskPercent.toFixed(0)}%`}
-      sub={system?.disk_used_bytes != null && diskCapacity !== null
-        ? t('admin.vitals.freeOf', {
-            free: formatBytes(diskCapacity - system.disk_used_bytes),
-            capacity: formatBytes(diskCapacity),
-          })
-        : undefined}
+      sub={
+        system?.disk_used_bytes != null && diskCapacity !== null
+          ? t('admin.vitals.freeOf', {
+              free: formatBytes(diskCapacity - system.disk_used_bytes),
+              capacity: formatBytes(diskCapacity),
+            })
+          : undefined
+      }
       series={usedSeries()}
       points={disk}
       yDomain={[0, 100]}
@@ -329,7 +333,8 @@
         href="/admin/jobs"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 transition hover:bg-white/[0.03]"
       >
-        <span class="size-2 shrink-0 rounded-full {job.failed ? 'bg-negative' : 'bg-[#fab219]'}"
+        <span
+          class="size-2 shrink-0 rounded-full {job.failed ? 'bg-negative' : 'bg-[#fab219]'}"
         ></span>
         <span class="text-sm font-medium">{job.title}</span>
         <span class="text-xs text-muted-foreground">

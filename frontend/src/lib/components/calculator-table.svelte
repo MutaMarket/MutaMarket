@@ -135,9 +135,9 @@
                       </td>
                     </tr>
                     <tr class="border-b border-dotted border-border">
-                      <td class="py-1 text-muted-foreground"
-                        >{t('calculator.columns.mutaplasmid')}</td
-                      >
+                      <td class="py-1 text-muted-foreground">
+                        {t('calculator.columns.mutaplasmid')}
+                      </td>
                       <td class="py-1 text-right tabular-nums">
                         {row.cost_mutaplasmid > 0
                           ? toCompact(row.cost_mutaplasmid)
@@ -145,9 +145,9 @@
                       </td>
                     </tr>
                     <tr class="border-b border-dotted border-border">
-                      <td class="py-1 text-muted-foreground"
-                        >{t('calculator.columns.probability')}</td
-                      >
+                      <td class="py-1 text-muted-foreground">
+                        {t('calculator.columns.probability')}
+                      </td>
                       <td class="py-1 text-right tabular-nums">
                         {row.probability > 0
                           ? toPercentage(row.probability)

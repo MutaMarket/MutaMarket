@@ -45,9 +45,9 @@
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="secondary" onclick={() => (open = false)}
-        >{t('common.actions.cancel')}</Button
-      >
+      <Button variant="secondary" onclick={() => (open = false)}>
+        {t('common.actions.cancel')}
+      </Button>
       <Button disabled={submitting} onclick={enableAutoSync}>
         {t('collections.autoSync.enableTitle')}
       </Button>

@@ -126,7 +126,7 @@
       <div
         {...props}
         class="grid overflow-hidden rounded-lg border *:first:rounded-t-lg *:last:rounded-b-lg {promoted
-          ? "relative border-primary/40 after:promoted-ticks after:content-['']"
+          ? 'relative border-primary/40 after:promoted-ticks after:content-[\'\']'
           : 'border-border'}"
         style="grid-row: span {rowSpan}"
       >

@@ -215,7 +215,8 @@
         class="min-h-36 w-full flex-1 resize-none rounded-lg border border-border bg-input/30 p-2 font-mono text-xs focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
         placeholder={t('fitting.paste.placeholder')}
         spellcheck="false"
-        bind:value={text}></textarea>
+        bind:value={text}
+      ></textarea>
       {#if failure}
         <p class="text-xs text-destructive" role="alert">{failure}</p>
       {/if}
@@ -256,7 +257,13 @@
             <p class="truncate text-xs text-muted-foreground">{fit.name}</p>
           </div>
           <dl class="flex gap-4 text-right">
-            {#each [{ label: t('fitting.stats.dps'), value: stats.damage.dps }, { label: t('fitting.stats.volley'), value: stats.damage.volley }, { label: t('fitting.stats.ehp'), value: stats.ehp }] as stat (stat.label)}
+            {#each
+              [
+                { label: t('fitting.stats.dps'), value: stats.damage.dps },
+                { label: t('fitting.stats.volley'), value: stats.damage.volley },
+                { label: t('fitting.stats.ehp'), value: stats.ehp },
+              ] as stat (stat.label)
+            }
               <div>
                 <dt class="hud-label">{stat.label}</dt>
                 <dd class="text-lg leading-tight font-semibold tabular-nums">
@@ -267,7 +274,17 @@
           </dl>
         </div>
         <dl class="grid grid-cols-2 gap-x-6 gap-y-0.5 text-xs">
-          {#each [{ label: t('fitting.stats.cpu'), resource: stats.resources.cpu }, { label: t('fitting.stats.powergrid'), resource: stats.resources.powergrid }, { label: t('fitting.stats.calibration'), resource: stats.resources.calibration }, { label: t('fitting.stats.droneBandwidth'), resource: stats.resources.drone_bandwidth }] as row (row.label)}
+          {#each
+            [
+              { label: t('fitting.stats.cpu'), resource: stats.resources.cpu },
+              { label: t('fitting.stats.powergrid'), resource: stats.resources.powergrid },
+              { label: t('fitting.stats.calibration'), resource: stats.resources.calibration },
+              {
+                label: t('fitting.stats.droneBandwidth'),
+                resource: stats.resources.drone_bandwidth,
+              },
+            ] as row (row.label)
+          }
             <div class="flex justify-between gap-2">
               <dt class="text-muted-foreground">{row.label}</dt>
               <dd class="tabular-nums {isOver(row.resource) ? 'text-destructive' : ''}">
@@ -302,12 +319,13 @@
                             </button>
                           {:else}
                             {type.name}
-                          {/if}{#if fitted && 'charge' in fitted && fitted.charge}<span
-                              class="text-muted-foreground">, {fitted.charge.name}</span
-                            >{/if}
+                          {/if}{#if fitted && 'charge' in fitted && fitted.charge}
+                            <span class="text-muted-foreground">, {fitted.charge.name}</span>
+                          {/if}
                           {#if fitted && 'state' in fitted && fitted.state === 'offline'}
-                            <span class="text-muted-foreground">({t('fitting.racks.offline')})</span
-                            >
+                            <span class="text-muted-foreground">
+                              ({t('fitting.racks.offline')})
+                            </span>
                           {/if}
                         </span>
                         <Button

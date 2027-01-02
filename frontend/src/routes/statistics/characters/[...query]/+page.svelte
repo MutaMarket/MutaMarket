@@ -167,8 +167,9 @@
             <ArrowUpDown class="size-3.5 opacity-60" />
           </button>
         </Table.Head>
-        <Table.Head class="text-right">{t('stats.allStatistics.columns.modulesCreated')}</Table.Head
-        >
+        <Table.Head class="text-right">
+          {t('stats.allStatistics.columns.modulesCreated')}
+        </Table.Head>
       </Table.Row>
     </Table.Header>
     <Table.Body>

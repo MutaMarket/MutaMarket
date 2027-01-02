@@ -243,9 +243,9 @@
             <th class="hud-label py-2 pr-3 text-right font-normal">
               {config.itemsLabel}
             </th>
-            <th class="hud-label py-2 pr-3 text-right font-normal"
-              >{t('admin.jobs.columns.took')}</th
-            >
+            <th class="hud-label py-2 pr-3 text-right font-normal">
+              {t('admin.jobs.columns.took')}
+            </th>
             <th class="hud-label py-2 font-normal">{t('admin.jobs.columns.summary')}</th>
           </tr>
         </thead>

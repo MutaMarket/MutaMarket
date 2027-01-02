@@ -188,8 +188,9 @@
             <DropdownMenu.Root>
               <DropdownMenu.Trigger>
                 {#snippet child({ props: triggerProps })}
-                  <Button {...triggerProps} variant="secondary">{t('modules.table.options')}</Button
-                  >
+                  <Button {...triggerProps} variant="secondary">
+                    {t('modules.table.options')}
+                  </Button>
                 {/snippet}
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="start" side="left" class="w-60 rounded-lg border">

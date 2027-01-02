@@ -18,7 +18,8 @@
     <div class="mt-1.5 space-y-0.5 border-t border-white/10 pt-1.5">
       {#each types as type (type.id)}
         <div class="flex items-center gap-1.5 text-xs whitespace-nowrap">
-          <span class="size-1.5 shrink-0 rounded-full {metaGroupDotClass(type.meta_group_id)}"
+          <span
+            class="size-1.5 shrink-0 rounded-full {metaGroupDotClass(type.meta_group_id)}"
           ></span>
           {type.name}
         </div>
