@@ -50,7 +50,8 @@ pub struct DrawStats {
 /// at random, already-active ones first (`orderBy('status', 'desc')`),
 /// and each draws a random non-admin user who was active within
 /// [`REQUIRED_ACTIVE_HOURS`] and holds no active prize. Winners expire
-/// at the top of the next hour.
+/// at the top of the next hour, so the last draw of a day expires at
+/// midnight and still counts for the day it was drawn on.
 pub async fn draw_winners(pool: &sqlx::PgPool) -> sqlx::Result<DrawStats> {
     let mut stats = DrawStats::default();
 
@@ -58,8 +59,8 @@ pub async fn draw_winners(pool: &sqlx::PgPool) -> sqlx::Result<DrawStats> {
         "select exists (
              select 1 from raffle_items
              where status = any($1)
-               and expires_at >= date_trunc('day', now())
-               and expires_at < date_trunc('day', now()) + interval '1 day'
+               and expires_at > date_trunc('day', now())
+               and expires_at <= date_trunc('day', now()) + interval '1 day'
          )",
     )
     .bind(vec![STATUS_CLAIMED])

@@ -71,7 +71,8 @@ async fn seed_item(pool: &PgPool, code: &str, status: i32, winner_id: Option<i64
     sqlx::query_scalar(
         "insert into raffle_items (name, code, status, winner_id, expires_at)
          values ('Test Prize', $1, $2, $3,
-                 case when $3 is null then null else now() + interval '30 minutes' end)
+                 case when $3 is null then null
+                      else date_trunc('hour', now()) + interval '1 hour' end)
          returning id",
     )
     .bind(code)
@@ -580,6 +581,49 @@ async fn admin_index_lists_items_in_the_legacy_order() {
     assert_eq!(types.len(), 1, "the ilike match on the seeded type");
     assert_eq!(types[0]["id"].as_i64(), Some(TEST_TYPE));
     assert_eq!(sorted_keys(&types[0]), vec!["id", "name"]);
+}
+
+/// A prize drawn in yesterday's last hour expires at midnight and is
+/// still yesterday's winner, so today's draw goes ahead.
+#[tokio::test]
+async fn a_prize_from_yesterdays_last_hour_does_not_block_todays_draw() {
+    let (pool, _db) = crate::common::db::fresh().await;
+    sqlx::query("delete from raffle_items")
+        .execute(&pool)
+        .await
+        .expect("clean raffle pool");
+
+    let active = seed_user(&pool, "Raffle Midnight", false).await;
+    sqlx::query("update users set last_active_at = now() where id = $1")
+        .bind(active.user_id)
+        .execute(&pool)
+        .await
+        .expect("recent activity");
+
+    let claimed = seed_item(
+        &pool,
+        "RAFTEST-MIDNIGHT-1",
+        mutamarket::raffles::STATUS_CLAIMED,
+        Some(active.user_id),
+    )
+    .await;
+    sqlx::query("update raffle_items set expires_at = date_trunc('day', now()) where id = $1")
+        .bind(claimed)
+        .execute(&pool)
+        .await
+        .expect("expire at midnight");
+    seed_item(
+        &pool,
+        "RAFTEST-MIDNIGHT-2",
+        mutamarket::raffles::STATUS_PENDING,
+        None,
+    )
+    .await;
+
+    let stats = mutamarket::raffles::draw_winners(&pool)
+        .await
+        .expect("draw");
+    assert_eq!((stats.drawn, stats.reset), (1, 0));
 }
 
 /// The hourly draw, the legacy `DrawRaffleWinnerCommand`.
